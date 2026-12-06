@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<script>window.__skip=0;var APPVER=2;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);if(_o.v>APPVER&&_o.h){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}}}catch(e){}</script>
+<script>window.__skip=0;var APPVER=3;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);if(_o.v>APPVER&&_o.h){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}}}catch(e){}</script>
 
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6f5c">
@@ -158,12 +158,21 @@ label{display:block;font-size:13px;color:var(--mute);margin:12px 0 5px}
 <div class="back" id="bback">
   <div class="sheet" role="dialog" aria-modal="true"><div class="sbody">
     <h2>Backup dos dados</h2>
-    <div class="hint">Toque em Copiar e guarde o texto (WhatsApp, e-mail, bloco de notas). Para restaurar em outro aparelho, cole o texto aqui e toque em Restaurar.</div>
-    <textarea class="in" id="btext" rows="9" style="margin-top:10px;font-size:12px"></textarea>
+    <div class="hint">Baixe um arquivo .json com todos os clientes e pagamentos e guarde onde quiser (WhatsApp, e-mail, nuvem). Para restaurar, toque em “Abrir arquivo”.</div>
+    <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">
+      <button class="btn" id="bdl">⬇ Baixar arquivo de backup (.json)</button>
+      <button class="btn alt" id="bopen">📂 Abrir arquivo de backup</button>
+      <input type="file" id="bfile" accept=".json,application/json,text/plain" style="display:none">
+    </div>
+    <details style="margin-top:12px"><summary style="font-size:13px;color:var(--mute)">Usar texto em vez de arquivo</summary>
+      <textarea class="in" id="btext" rows="6" style="margin-top:8px;font-size:12px"></textarea>
+      <div style="margin-top:6px"><button class="btn alt" id="bcopy">Copiar texto</button></div>
+    </details>
     <div id="berr" style="margin-top:8px;font-size:13px;font-weight:600;color:var(--brand)"></div>
   </div>
-  <div class="foot"><button class="btn alt" id="bclose">Fechar</button><button class="btn alt" id="bcopy">Copiar</button><button class="btn" id="brest">Restaurar</button></div></div>
+  <div class="foot"><button class="btn alt" id="bclose">Fechar</button><button class="btn" id="brest">Restaurar do texto/arquivo</button></div></div>
 </div>
+
 <script>
 if(!window.__skip){
 const METHODS=["Cartão","PIX","Dinheiro"];
@@ -484,16 +493,34 @@ $("copy").onclick=async()=>{
 };
 
 S=migrate(loadLocal()||S);
-$("bk").onclick=()=>{$("btext").value=JSON.stringify(S);$("berr").textContent="";$("brest").textContent="Restaurar";$("bback").classList.add("on")};
+const bkData=()=>JSON.stringify({app:"REC Control Cliente",exportado:new Date().toISOString(),mothers:S.mothers,pay:S.pay||{}},null,1);
+const bkMsg=(t,bad)=>{$("berr").style.color=bad?"var(--late)":"var(--brand)";$("berr").textContent=t};
+$("bk").onclick=()=>{$("btext").value="";bkMsg("");$("brest").textContent="Restaurar do texto/arquivo";$("bback").classList.add("on")};
 $("bclose").onclick=()=>$("bback").classList.remove("on");
-$("bcopy").onclick=async()=>{$("btext").value=JSON.stringify(S);$("btext").select();
-  try{await navigator.clipboard.writeText($("btext").value);$("berr").textContent="✓ Copiado"}catch(e){try{document.execCommand("copy");$("berr").textContent="✓ Copiado"}catch(e2){$("berr").textContent="Selecione o texto e copie."}}};
+$("bdl").onclick=async()=>{
+  const txt=bkData(),d=new Date(),p=n=>String(n).padStart(2,"0"),name="REC-backup-"+d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+".json";
+  try{const f=new File([txt],name,{type:"application/json"});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:"Backup REC Control Cliente"});bkMsg("✓ Backup compartilhado/salvo");return}catch(e){if(e&&e.name==="AbortError"){bkMsg("Cancelado");return}}}
+  }catch(e){}
+  try{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([txt],{type:"application/json"}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);bkMsg("✓ Arquivo "+name+" baixado")}
+  catch(e){$("btext").value=txt;$("btext").closest("details").open=true;bkMsg("Não foi possível baixar. Copie o texto abaixo.",1)}
+};
+$("bopen").onclick=()=>$("bfile").click();
+$("bfile").onchange=async()=>{const f=$("bfile").files[0];$("bfile").value="";if(!f)return;
+  try{const t=await f.text();const v=JSON.parse(t);if(!v||!Array.isArray(v.mothers))throw 0;
+    $("btext").value=t;$("brest").textContent="Confirmar: substitui os dados atuais";bkMsg("Arquivo "+f.name+" lido ("+v.mothers.length+" cliente"+(v.mothers.length!==1?"s":"")+"). Toque em Confirmar para restaurar.")}
+  catch(e){bkMsg("Arquivo inválido. Escolha um backup .json deste app.",1)}};
+$("bcopy").onclick=async()=>{$("btext").value=bkData();$("btext").select();
+  try{await navigator.clipboard.writeText($("btext").value);bkMsg("✓ Copiado")}catch(e){try{document.execCommand("copy");bkMsg("✓ Copiado")}catch(e2){bkMsg("Selecione o texto e copie.")}}};
 $("brest").onclick=()=>{
-  if($("brest").textContent==="Restaurar"){$("brest").textContent="Confirmar: substitui os dados atuais";return}
+  if($("brest").textContent!=="Confirmar: substitui os dados atuais"){
+    if(!$("btext").value.trim()){bkMsg("Escolha um arquivo (Abrir arquivo) ou cole o texto do backup.",1);return}
+    $("brest").textContent="Confirmar: substitui os dados atuais";return}
   try{const v=JSON.parse($("btext").value);if(!v||!Array.isArray(v.mothers))throw 0;
     S=migrate(JSON.parse(JSON.stringify({mothers:v.mothers,pay:v.pay||{}})));persist();render();$("bback").classList.remove("on");toast("Backup restaurado ✓")}
-  catch(e){$("berr").style.color="var(--late)";$("berr").textContent="Backup inválido. Cole o texto completo.";$("brest").textContent="Restaurar"}
+  catch(e){bkMsg("Backup inválido.",1);$("brest").textContent="Restaurar do texto/arquivo"}
 };
+
 (function(){
  const U="https://raw.githubusercontent.com/Rudn31/rec-update/main/";let busy=0;
  async function chk(){if(busy)return;busy=1;try{const r=await fetch(U+"version.json?t="+Date.now(),{cache:"no-store"});if(!r.ok)return;const j=await r.json();if(!(j.v>APPVER))return;show(j)}catch(e){}finally{busy=0}}
