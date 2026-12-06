@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<script>window.__skip=0;var APPVER=5;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);if(_o.v>APPVER&&_o.h){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}}}catch(e){}</script>
+<script>window.__skip=0;var APPVER=6;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);if(_o.v>APPVER&&_o.h){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}}}catch(e){}</script>
 
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6f5c">
@@ -96,7 +96,7 @@ label{display:block;font-size:13px;color:var(--mute);margin:12px 0 5px}
 </style>
 <div class="app">
 <header>
-  <div class="top"><h1>💰 REC Control Cliente</h1><button class="ghost" id="copy">Copiar resumo</button></div>
+  <div class="top"><h1>💰 REC Control Cliente</h1></div>
   <div class="month"><button id="prev" aria-label="Mês anterior">‹</button><strong id="mlabel"></strong><button id="next" aria-label="Próximo mês">›</button></div>
   <div class="sum"><div><small>Recebido no mês</small><b id="got">R$ 0,00</b></div><div><small>A receber no mês</small><b id="left">R$ 0,00</b></div></div>
   <div class="bar"><i id="prog" style="width:0"></i></div>
@@ -286,7 +286,7 @@ function render(){
   $("prog").style.width=(total?Math.round(got/total*100):0)+"%";
   const cnt={todos:all.length,pago:0,pendente:0,venc:0};
   all.forEach(mo=>{monthState(mo)==="pago"?cnt.pago++:cnt.pendente++;if(overdue(mo).length)cnt.venc++});
-  $("chips").innerHTML=[["todos","Todos"],["pago","Em dia"],["pendente","Pendentes"],["venc","⚠ Vencidos"]]
+  $("chips").innerHTML=[["todos","Todos"],["pago","Em dia"],["venc","⚠ Vencidos"]]
     .map(([k,l])=>`<button class="chip ${k==="venc"?"late":""} ${k==="venc"&&!cnt.venc?"zero":""} ${filter===k?"on":""}" data-f="${k}">${l} (${cnt[k]})</button>`).join("");
   const odl=all.map(mo=>({mo,o:overdue(mo)})).filter(z=>z.o.length);
   if(odl.length){
@@ -303,7 +303,7 @@ function render(){
   }).sort((a,b)=>filter==="venc"?daysLate(overdue(b)[0].x.d)-daysLate(overdue(a)[0].x.d):a.name.localeCompare(b.name,"pt-BR"));
   if(filter==="venc"&&rows.length){const t=rows.reduce((u,mo)=>u+overdue(mo).reduce((a,b)=>a+b.x.v-b.x.a,0),0);window.__vs=`<div class="vsum">⚠ ${rows.length} atrasado${rows.length>1?"s":""} · total ${brl.format(t)} · mais antigos primeiro</div>`}else window.__vs="";
   if(!all.length){
-    $("list").innerHTML=`<div class="empty">Nenhuma mãe cadastrada ainda.<br><button class="btn" id="e-add">Cadastrar primeira mãe</button><br><button class="btn alt" id="e-demo">Ver com exemplos</button></div>`;
+    $("list").innerHTML=`<div class="empty">Nenhuma mãe cadastrada ainda.<br><button class="btn" id="e-add">Cadastrar primeira mãe</button></div>`;
     return;
   }
   if(!rows.length){$("list").innerHTML=`<div class="empty">Nada encontrado.</div>`;return}
@@ -485,11 +485,6 @@ $("list").onclick=e=>{
     ["demo0","demo1"].forEach(id=>{const mo=S.mothers.find(x=>x.id===id);mo.plan[0].a=mo.plan[0].v;mo.plan[0].m=mo.method});persist();
     render();$("note").textContent="Exemplos fictícios — edite ou exclua para usar seus dados.";
   }
-};
-$("copy").onclick=async()=>{
-  const pend=S.mothers.filter(mo=>monthState(mo)!=="pago");
-  const txt=`Mensalidades – ${MESES[cur.m]}/${cur.y}\n`+(pend.length?"Pendentes:\n"+pend.map(mo=>`• ${mo.name} – ${brl.format(dueAmt(mo))} (venc. ${fmtD((plan(mo)[idxNext(mo)]||{}).d)})`).join("\n"):"Todos os pagamentos em dia ✓");
-  try{await navigator.clipboard.writeText(txt);toast("Resumo copiado")}catch(e){toast("Não foi possível copiar")}
 };
 
 S=migrate(loadLocal()||S);
