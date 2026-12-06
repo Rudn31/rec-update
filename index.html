@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<script>window.__skip=0;var APPVER=3;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);if(_o.v>APPVER&&_o.h){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}}}catch(e){}</script>
+<script>window.__skip=0;var APPVER=4;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);if(_o.v>APPVER&&_o.h){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}}}catch(e){}</script>
 
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6f5c">
@@ -499,6 +499,9 @@ $("bk").onclick=()=>{$("btext").value="";bkMsg("");$("brest").textContent="Resta
 $("bclose").onclick=()=>$("bback").classList.remove("on");
 $("bdl").onclick=async()=>{
   const txt=bkData(),d=new Date(),p=n=>String(n).padStart(2,"0"),name="REC-backup-"+d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+".json";
+  if(window.RecNative){try{const r=RecNative.save(name,txt);
+    if(r==="OK"){bkMsg("✓ Salvo na pasta Downloads: "+name);return}
+    if(r==="PERM"){bkMsg("Permita o acesso ao armazenamento e toque em Baixar de novo.",1);return}}catch(e){}}
   try{const f=new File([txt],name,{type:"application/json"});
     if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:"Backup REC Control Cliente"});bkMsg("✓ Backup compartilhado/salvo");return}catch(e){if(e&&e.name==="AbortError"){bkMsg("Cancelado");return}}}
   }catch(e){}
