@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<script>window.__skip=0;var APPVER=8;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);if(_o.v>APPVER&&_o.h){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}}}catch(e){}</script>
+<script>window.__skip=0;var APPVER=9;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);if(_o.v>APPVER&&_o.h){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}}}catch(e){}</script>
 
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6f5c">
@@ -288,7 +288,7 @@ function render(){
   all.forEach(mo=>{monthState(mo)==="pago"?cnt.pago++:cnt.pendente++;if(overdue(mo).length)cnt.venc++});
   $("chips").innerHTML=[["todos","Todos"],["pago","Em dia"],["venc","⚠ Vencidos"]]
     .map(([k,l])=>`<button class="chip ${k==="venc"?"late":""} ${k==="venc"&&!cnt.venc?"zero":""} ${filter===k?"on":""}" data-f="${k}">${l} (${cnt[k]})</button>`).join("");
-  const odl=all.map(mo=>({mo,o:overdue(mo)})).filter(z=>z.o.length);
+  const odl=all.slice().sort(byName).map(mo=>({mo,o:overdue(mo)})).filter(z=>z.o.length);
   if(odl.length){
     const tot=odl.reduce((t,z)=>t+z.o.reduce((a,b)=>a+b.x.v-b.x.a,0),0);
     $("alerts").innerHTML=`<div class="alert"><b>⚠️ ${odl.length} ${odl.length>1?"clientes com pagamento vencido":"cliente com pagamento vencido"} · ${brl.format(tot)}</b>`+odl.slice(0,6).map(z=>{const f=z.o[0],dl=daysLate(f.x.d);return `<button data-h="${z.mo.id}"><span>${esc(z.mo.name)}${z.mo.kid?" ("+esc(z.mo.kid)+")":""}</span><small>Parcela ${f.i+1} venceu em ${fmtD(f.x.d)} · há ${dl} dia${dl!==1?"s":""}${z.o.length>1?" · "+z.o.length+" vencidas":""}</small></button>`}).join("")+(odl.length>6?`<small>e mais ${odl.length-6}…</small>`:"")+`<button class="btn" data-fv="1" style="margin-top:8px;width:100%">Ver só os atrasados</button></div>`;
@@ -300,8 +300,8 @@ function render(){
     if(filter==="pendente"&&pago)return false;
     if(filter==="venc"&&!overdue(mo).length)return false;
     return !q||mo.name.toLowerCase().includes(q)||(mo.kid||"").toLowerCase().includes(q);
-  }).sort((a,b)=>filter==="venc"?daysLate(overdue(b)[0].x.d)-daysLate(overdue(a)[0].x.d):a.name.localeCompare(b.name,"pt-BR"));
-  if(filter==="venc"&&rows.length){const t=rows.reduce((u,mo)=>u+overdue(mo).reduce((a,b)=>a+b.x.v-b.x.a,0),0);window.__vs=`<div class="vsum">⚠ ${rows.length} atrasado${rows.length>1?"s":""} · total ${brl.format(t)} · mais antigos primeiro</div>`}else window.__vs="";
+  }).sort(byName);
+  if(filter==="venc"&&rows.length){const t=rows.reduce((u,mo)=>u+overdue(mo).reduce((a,b)=>a+b.x.v-b.x.a,0),0);window.__vs=`<div class="vsum">⚠ ${rows.length} atrasado${rows.length>1?"s":""} · total ${brl.format(t)} · ordem alfabética</div>`}else window.__vs="";
   if(!all.length){
     $("list").innerHTML=`<div class="empty">Nenhuma mãe cadastrada ainda.<br><button class="btn" id="e-add">Cadastrar primeira mãe</button></div>`;
     return;
@@ -487,6 +487,7 @@ $("list").onclick=e=>{
   }
 };
 
+function byName(a,b){const k=m=>String(m.name||"").trim();return k(a).localeCompare(k(b),"pt-BR",{sensitivity:"base",numeric:true})||String(a.kid||"").trim().localeCompare(String(b.kid||"").trim(),"pt-BR",{sensitivity:"base"})}
 function tickToday(){const n=new Date(),p=x=>String(x).padStart(2,"0");const el=document.getElementById("today");if(el)el.textContent=p(n.getDate())+"/"+p(n.getMonth()+1)+"/"+n.getFullYear()}
 tickToday();setInterval(tickToday,30000);document.addEventListener("visibilitychange",tickToday);
 S=migrate(loadLocal()||S);
