@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<script>window.__skip=0;var APPVER=16;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);if(_o.v>APPVER&&_o.h){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}}}catch(e){}</script>
+<script>window.__skip=0;var APPVER=17;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);if(_o.v>APPVER&&_o.h){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}}}catch(e){}</script>
 
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6f5c">
@@ -667,7 +667,7 @@ $("bdl").onclick=async()=>{
   const C=window.Capacitor;let P=null;
   try{if(C){P=(C.Plugins&&C.Plugins.RecNative)||(C.registerPlugin?C.registerPlugin("RecNative"):null)}}catch(e){}
   const nat=!!(C&&((C.isNativePlatform&&C.isNativePlatform())||(C.getPlatform&&C.getPlatform()==="android")));
-  if(nat&&P){try{await P.save({name:name,data:txt});bkMsg("✓ Salvo na pasta Downloads: "+name);return}catch(e){const m=String((e&&e.message)||e);if(m.indexOf("PERM")>=0){bkMsg("Permita o acesso ao armazenamento e toque em Baixar de novo.",1);return}$("btext").value=txt;$("btext").closest("details").open=true;bkMsg("Não salvou em Downloads ("+m+"). Instale o APK mais novo ou copie o texto abaixo.",1);return}}
+  if(nat&&P){try{const rs=await P.save({name:name,data:txt});bkMsg("✓ Salvo em "+((rs&&rs.path)||"Downloads")+(rs&&rs.path?"":" (instale o APK novo para usar a pasta REC Backup)"));return}catch(e){const m=String((e&&e.message)||e);if(m.indexOf("PERM")>=0){bkMsg("Permita o acesso ao armazenamento e toque em Baixar de novo.",1);return}$("btext").value=txt;$("btext").closest("details").open=true;bkMsg("Não salvou em Downloads ("+m+"). Instale o APK mais novo ou copie o texto abaixo.",1);return}}
   if(nat){$("btext").value=txt;$("btext").closest("details").open=true;bkMsg("Este APK é antigo e não salva em Downloads. Instale o APK novo (GitHub → Actions). Texto do backup abaixo.",1);return}
   try{const f=new File([txt],name,{type:"application/json"});
     if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:"Backup REC Control Cliente"});bkMsg("✓ Backup compartilhado/salvo");return}catch(e){if(e&&e.name==="AbortError"){bkMsg("Cancelado");return}}}
