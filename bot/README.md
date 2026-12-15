@@ -322,6 +322,8 @@ Use só como quebra-galho; o certo é o https://bot.recnetvpn.com.
    **Entrar**.
    - Essa senha **não** é a senha do painel RECNET nem a do WhatsApp.
    - Esqueceu? Rode `sudo cat /etc/rec-bot.env` no terminal da VPS para rever.
+     A senha da linha `ADMIN_PASSWORD` sempre entra (é a chave de recuperação,
+     v29) — não é o token do app.
 5. Dentro do painel você encontra: status dos dois canais, QR Code do seu
    número, configuração do WhatsApp oficial, envio de teste, clientes
    sincronizados, próximas programações, histórico de envios, opt-outs
@@ -663,6 +665,19 @@ Anote a senha e o token. Não mande foto dessa tela para ninguém. Se quiser
 trocar a senha, entre no painel e use a opção de trocar senha; para gerar um
 token novo do app, use **regenerar token** no painel e cole o token novo na
 aba Bot do aplicativo (o antigo para de funcionar).
+
+**Recuperação de senha (v29):** a senha da linha `ADMIN_PASSWORD` do
+`/etc/rec-bot.env` é a **chave de recuperação** do painel — ela **sempre
+entra** no login (mesmo se a senha salva no servidor tiver divergido ou você
+tiver trocado a senha no painel e esquecido) e, ao entrar com ela, ela volta
+a ser a senha do painel. A senha trocada no painel continua funcionando
+normalmente. Para **invalidar** a senha antiga do arquivo, edite o
+`/etc/rec-bot.env` na VPS trocando o valor de `ADMIN_PASSWORD` e reinicie o
+serviço (`sudo systemctl restart rec-bot`). O login do painel fica guardado
+por **30 dias** no navegador e **não cai** quando o servidor reinicia ou se
+atualiza sozinho; trocar a senha no painel derruba as sessões antigas. No
+campo de senha do login tem botão **Mostrar/Ocultar**, e espaço acidental no
+começo/fim ao colar não reprova a senha.
 
 ### Aplicativo não sincroniza
 

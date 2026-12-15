@@ -34,7 +34,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const MOCK = process.env.MOCK === '1';
 const MOCK_FAIL = process.env.MOCK_FAIL_CHANNEL || '';
 const TZ = 'America/Sao_Paulo';
-const VERSAO_SERVIDOR = 28; // exposta no painel e na sincronizacao (app detecta servidor antigo)
+const VERSAO_SERVIDOR = 29; // exposta no painel e na sincronizacao (app detecta servidor antigo)
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const WA_DIR = path.join(DATA_DIR, 'wa-session');
@@ -73,6 +73,7 @@ S.meta = Object.assign(estadoPadrao().meta, S.meta || {});
 if (!S.horaExataV1) { S.intervalMinSec = 0; S.intervalMaxSec = 0; S.horaExataV1 = true; }
 if (!S.meta.verifyToken) S.meta.verifyToken = rand(18);
 if (!S.cancelados || typeof S.cancelados !== 'object') S.cancelados = {};
+if (!S.sessionSecret) S.sessionSecret = rand(32); // sessao do painel sobrevive a reinicio
 let saveT = null;
 function save() {
   clearTimeout(saveT);
@@ -80,6 +81,11 @@ function save() {
     try { fs.writeFileSync(STATE_FILE + '.tmp', JSON.stringify(S), { mode: 0o600 }); fs.renameSync(STATE_FILE + '.tmp', STATE_FILE); try { fs.chmodSync(STATE_FILE, 0o600); } catch (e) {} }
     catch (e) { console.error('salvar estado:', e.message); }
   }, 150);
+}
+function saveNow() { // senha/sessao: grava ja, sem esperar o debounce
+  clearTimeout(saveT);
+  try { fs.writeFileSync(STATE_FILE + '.tmp', JSON.stringify(S), { mode: 0o600 }); fs.renameSync(STATE_FILE + '.tmp', STATE_FILE); try { fs.chmodSync(STATE_FILE, 0o600); } catch (e) {} }
+  catch (e) { console.error('salvar estado:', e.message); }
 }
 save();
 
@@ -519,10 +525,13 @@ function sessaoValida(req) {
   if (!exp || !sig || +exp < Date.now()) return false;
   return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(crypto.createHmac('sha256', S.sessionSecret).update(exp).digest('base64url')));
 }
-function novaSessao(res) {
+function novaSessao(res, req) {
+  /* cookie assinado com o sessionSecret persistido no state: sobrevive a
+     reinicio/atualizacao automatica do servidor (validade 30 dias) */
   const exp = String(Date.now() + 30 * 864e5);
   const sig = crypto.createHmac('sha256', S.sessionSecret).update(exp).digest('base64url');
-  res.setHeader('Set-Cookie', `recbot=${exp}.${sig}; HttpOnly; Path=/; Max-Age=${30 * 86400}; SameSite=Lax`);
+  const seguro = req && String(req.headers['x-forwarded-proto'] || '').toLowerCase().includes('https');
+  res.setHeader('Set-Cookie', `recbot=${exp}.${sig}; HttpOnly; Path=/; Max-Age=${30 * 86400}; SameSite=Lax${seguro ? '; Secure' : ''}`);
 }
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -633,8 +642,19 @@ const server = http.createServer(async (req, res) => {
     /* login admin */
     if (p === '/api/admin/login' && req.method === 'POST') {
       const b = await bodyJSON(req);
-      if (sha(b.senha || '') !== S.adminPassHash) return json(res, 401, { erro: 'senha incorreta' });
-      novaSessao(res); return json(res, 200, { ok: true });
+      const digitada = String(b.senha || '').trim(); // espaco acidental ao colar nao reprova
+      const h = sha(digitada);
+      const igual = (a, c) => a.length === c.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(c));
+      /* recuperacao: a senha do /etc/rec-bot.env (ADMIN_PASSWORD, arquivo
+         so-root na VPS) sempre entra e atualiza o hash salvo; a senha
+         trocada no painel continua valendo normalmente */
+      const senhaServidor = process.env.ADMIN_PASSWORD || '';
+      if (senhaServidor && igual(h, sha(senhaServidor))) {
+        if (S.adminPassHash !== h) { S.adminPassHash = h; saveNow(); }
+        novaSessao(res, req); return json(res, 200, { ok: true });
+      }
+      if (!igual(h, String(S.adminPassHash || ''))) return json(res, 401, { erro: 'Senha incorreta. Confira e tente de novo (não é o token do app).' });
+      novaSessao(res, req); return json(res, 200, { ok: true });
     }
     if (p.startsWith('/api/admin/')) {
       if (!sessaoValida(req)) return json(res, 401, { erro: 'faca login' });
@@ -677,8 +697,10 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/admin/token/regenerate' && req.method === 'POST') { S.appToken = rand(24); save(); return json(res, 200, { ok: true, appToken: S.appToken }); }
       if (p === '/api/admin/password' && req.method === 'POST') {
         const b = await bodyJSON(req);
-        if (!b.novaSenha || String(b.novaSenha).length < 6) return json(res, 400, { erro: 'senha com pelo menos 6 caracteres' });
-        S.adminPassHash = sha(b.novaSenha); save(); return json(res, 200, { ok: true });
+        if (!b.novaSenha || String(b.novaSenha).trim().length < 6) return json(res, 400, { erro: 'senha com pelo menos 6 caracteres' });
+        S.adminPassHash = sha(String(b.novaSenha).trim());
+        S.sessionSecret = rand(32); // invalida sessoes antigas
+        saveNow(); novaSessao(res, req); return json(res, 200, { ok: true });
       }
       if (p === '/api/admin/proximas/remover' && req.method === 'POST') {
         const b = await bodyJSON(req);
@@ -733,7 +755,7 @@ code{background:#eef3f1;padding:2px 6px;border-radius:6px;word-break:break-all}i
 </style></head><body><div class="wrap">
 <h1>🤖 REC Bot WhatsApp</h1>__AVISO_HTTP__
 <div class="card" id="loginCard"><h3>Entrar</h3><label>Senha de admin (apareceu no fim da instalação)</label>
-<input id="senha" type="password"><button onclick="login()">Entrar</button><div class="hint" id="loginErro"></div></div>
+<input id="senha" type="password" autocomplete="current-password"><button class="alt" id="btnVerSenha" onclick="verSenha()">Mostrar</button><button onclick="login()">Entrar</button><div class="hint" id="loginErro" style="color:#c0392b"></div></div>
 <div id="painel" style="display:none">
 <div class="card"><h3>Status</h3><div id="status"></div>
 <button class="alt" onclick="carregar()">🔄 Atualizar</button>
@@ -788,7 +810,8 @@ Webhook para cadastrar na Meta: <code id="webhookUrl"></code> · Verify token: <
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 async function api(p,m,b){const r=await fetch(p,{method:m||'GET',headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.erro||r.status);return j}
-async function login(){try{await api('/api/admin/login','POST',{senha:$('senha').value});$('loginCard').style.display='none';$('painel').style.display='block';carregar()}catch(e){$('loginErro').textContent=e.message}}
+function verSenha(){const i=$('senha');const mostrar=i.type==='password';i.type=mostrar?'text':'password';$('btnVerSenha').textContent=mostrar?'Ocultar':'Mostrar'}
+async function login(){$('loginErro').textContent='';try{await api('/api/admin/login','POST',{senha:$('senha').value});$('loginCard').style.display='none';$('painel').style.display='block';carregar()}catch(e){$('loginErro').textContent=e.message}}
 let ST=null;
 async function carregar(){
   try{ST=await api('/api/admin/status')}catch(e){return}
