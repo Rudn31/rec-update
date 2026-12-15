@@ -105,13 +105,24 @@ function dataEnvio(cfg, vencimento) {
 }
 function renderText(texto, cliente, geral) {
   const p = cliente.parcela || {};
+  const pix = String(pixDoCliente(cliente, geral) || '').trim();
   const vars = {
     nome: cliente.nome || '', aluno: cliente.aluno || cliente.nome || '',
     valor: brl(p.valor), vencimento: fmtData(p.vencimento),
     parcela: p.numero ? (p.total > 1 ? `${p.numero}/${p.total}` : String(p.numero)) : '',
-    pix: pixDoCliente(cliente, geral),
+    pix,
   };
-  return String(texto || '').replace(/\{(nome|aluno|valor|vencimento|parcela|pix)\}/g, (m, k) => vars[k]);
+  const original = String(texto || '');
+  let out = original.replace(/\{(nome|aluno|valor|vencimento|parcela|pix)\}/g, (m, k) => vars[k]);
+  /* Chave Pix pre-definida vai junto com a mensagem (v23): se o texto nao
+     tiver {pix} nem a chave escrita, anexa no fim. Com {pix}, ela ja entrou
+     no lugar e nao duplica. Chave vazia: sem Pix e sem linha sobrando. */
+  if (!pix) {
+    out = out.replace(/^.*\bChave Pix\s*:\s*$/gim, '').replace(/\n{3,}/g, '\n\n').trim();
+  } else if (!/\{pix\}/.test(original) && !out.includes(pix)) {
+    out = out.trimEnd() + '\n\nChave Pix: ' + pix;
+  }
+  return out;
 }
 function chaveEnvio(cliente, cfg, sendDate) {
   const p = cliente.parcela || {};
@@ -429,7 +440,7 @@ function statusPublico() {
     oficial: { configurado: metaConfigurado(), phoneNumberId: S.meta.phoneNumberId, tokenFinal: S.meta.token ? '••••' + S.meta.token.slice(-4) : '', graphVersion: S.meta.graphVersion, mode: S.meta.mode, templateName: S.meta.templateName, templateLang: S.meta.templateLang, templateParams: S.meta.templateParams, verifyToken: S.meta.verifyToken },
     sync: S.sync ? { recebidoEm: S.sync.recebidoEm, clientes: (S.sync.clientes || []).length, config: S.sync.config } : null,
     clientes: S.sync ? S.sync.clientes : [],
-    proximas: programacoes(hoje).filter(p => p.sendDate >= hoje && !p.jaEnviado).slice(0, 50).map(p => ({ nome: p.cliente.nome, aluno: p.cliente.aluno, telefone: p.cliente.telefone, data: p.sendDate, hora: p.time + ':00', espacadoMin: p.espacadoMin || 0, programadoPara: new Date(p.epoch).toISOString(), canal: p.cfg.channel, caixa: p.caixa ? p.caixa.nome : '', parcela: p.parcela ? (p.parcela.numero + '/' + p.parcela.total) : '', vencimento: p.parcela.vencimento, valor: p.parcela.valor })),
+    proximas: programacoes(hoje).filter(p => p.sendDate >= hoje && !p.jaEnviado).slice(0, 50).map(p => ({ nome: p.cliente.nome, aluno: p.cliente.aluno, telefone: p.cliente.telefone, data: p.sendDate, hora: p.time + ':00', espacadoMin: p.espacadoMin || 0, programadoPara: new Date(p.epoch).toISOString(), canal: p.cfg.channel, caixa: p.caixa ? p.caixa.nome : '', parcela: p.parcela ? (p.parcela.numero + '/' + p.parcela.total) : '', vencimento: p.parcela.vencimento, valor: p.parcela.valor, texto: renderText(p.cfg.text, p.cliente, S.sync.config) })),
     history: S.history.slice(0, 100),
     optouts: Object.entries(S.optouts).map(([telefone, v]) => ({ telefone, em: v.em, origem: v.origem })),
     appToken: S.appToken, intervalMinSec: S.intervalMinSec, intervalMaxSec: S.intervalMaxSec,
@@ -622,7 +633,7 @@ async function carregar(){
   $('webhookUrl').textContent=location.origin+'/webhook/meta';$('verifyToken').textContent=of.verifyToken;
   $('appUrl').value=location.origin;$('appToken').value=ST.appToken;
   $('intMin').value=ST.intervalMinSec;$('intMax').value=ST.intervalMaxSec;
-  $('proximas').innerHTML=ST.proximas.length?'<table><tr><th>Quando</th><th>Cliente</th><th>Caixa</th><th>Canal</th><th>Parcela</th></tr>'+ST.proximas.map(p=>'<tr><td>'+esc(p.data.split('-').reverse().join('/'))+' '+esc(p.hora)+(p.espacadoMin?'<br><small>horário duplicado: sai +'+p.espacadoMin+'min</small>':'')+'</td><td>'+esc(p.nome)+(p.aluno?' ('+esc(p.aluno)+')':'')+'<br><small>'+esc(p.telefone)+'</small></td><td>'+esc(p.caixa||'—')+'</td><td>'+esc(p.canal)+'</td><td>'+esc(p.parcela||'')+' · vence '+esc(p.vencimento.split('-').reverse().join('/'))+' · R$ '+Number(p.valor).toFixed(2).replace('.',',')+'</td></tr>').join('')+'</table>':'<div class="hint">Nenhuma programada. Confira: Bot ativado no app, clientes com WhatsApp, dia e mensagem preenchidos nas caixas Vencimento/5º dia útil, parcela em aberto, e sincronização feita.</div>';
+  $('proximas').innerHTML=ST.proximas.length?'<table><tr><th>Quando</th><th>Cliente</th><th>Caixa</th><th>Canal</th><th>Parcela</th><th>Mensagem (como vai chegar)</th></tr>'+ST.proximas.map(p=>'<tr><td>'+esc(p.data.split('-').reverse().join('/'))+' '+esc(p.hora)+(p.espacadoMin?'<br><small>horário duplicado: sai +'+p.espacadoMin+'min</small>':'')+'</td><td>'+esc(p.nome)+(p.aluno?' ('+esc(p.aluno)+')':'')+'<br><small>'+esc(p.telefone)+'</small></td><td>'+esc(p.caixa||'—')+'</td><td>'+esc(p.canal)+'</td><td>'+esc(p.parcela||'')+' · vence '+esc(p.vencimento.split('-').reverse().join('/'))+' · R$ '+Number(p.valor).toFixed(2).replace('.',',')+'</td><td><small style="white-space:pre-wrap">'+esc(p.texto||'')+'</small></td></tr>').join('')+'</table>':'<div class="hint">Nenhuma programada. Confira: Bot ativado no app, clientes com WhatsApp, dia e mensagem preenchidos nas caixas Vencimento/5º dia útil, parcela em aberto, e sincronização feita.</div>';
   $('clientes').innerHTML=ST.clientes.length?'<table><tr><th>Cliente</th><th>WhatsApp</th><th>Situação</th><th>Próxima parcela</th></tr>'+ST.clientes.map(c=>'<tr><td>'+esc(c.nome)+(c.aluno?' ('+esc(c.aluno)+')':'')+'</td><td>'+(c.telefone?esc(c.telefone):'<b>sem número</b>')+'</td><td>'+esc(c.situacao)+'</td><td>'+(c.parcela?esc(c.parcela.vencimento.split('-').reverse().join('/'))+' · R$ '+Number(c.parcela.valor).toFixed(2).replace('.',','):'—')+'</td></tr>').join('')+'</table>':'<div class="hint">Nenhum cliente sincronizado ainda.</div>';
   $('optouts').innerHTML=ST.optouts.length?ST.optouts.map(o=>'<p>'+esc(o.telefone)+' · '+esc(new Date(o.em).toLocaleString('pt-BR'))+' ('+esc(o.origem)+') <button class="alt" onclick="reativar(\\''+esc(o.telefone)+'\\')">Voltar a receber</button></p>').join(''):'<div class="hint">Ninguém pediu para parar.</div>';
   const fmtH=iso=>iso?new Date(iso).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—';

@@ -359,7 +359,10 @@ Só precisa desta parte se for usar o canal oficial.
    - **Categoria:** Utilidade
    - **Corpo:**
      `Olá, {{1}}! Passando para lembrar da mensalidade de {{2}}: {{3}}, com vencimento em {{4}}. Qualquer dúvida, estou à disposição. Obrigado!`
-   - **Parâmetros, nesta ordem:** `nome,aluno,valor,vencimento`
+   - **Parâmetros, nesta ordem:** `nome,aluno,valor,vencimento` (se quiser a chave no template oficial,
+   acrescente `pix` aos parâmetros e um `{{5}}` no corpo do template; no
+   texto livre oficial e no meu número, a chave pré-definida entra sozinha
+   no fim da mensagem, sem precisar de `{pix}`)
      ({{1}} = nome da mãe, {{2}} = aluno, {{3}} = valor, {{4}} = vencimento)
 4. No painel do bot, confira o **nome/idioma do template** e a **ordem dos
    parâmetros** iguais aos de cima, e o modo de envio em **template**
@@ -443,8 +446,15 @@ Na aba **Bot**, lista **Mensagens de cada cliente**, toque em **Editar** no
 cliente (também dá pelo cadastro normal do cliente). Na tela de Editar:
 
 1. **WhatsApp com DDD:** o número dele, para onde as mensagens vão.
-2. **Chave Pix deste cliente:** a chave Pix **dele** — cada cliente tem a
-   sua. Na lista aparece "Pix cadastrado" ou "sem Pix".
+2. **Chave Pix deste cliente (vai junto com a mensagem):** a chave Pix
+   **dele** — cada cliente tem a sua. Ela é **pré-definida** aqui uma vez e
+   **vai automaticamente junto com a mensagem**, no fim, nas **duas caixas**
+   (Vencimento e 5º dia útil), mesmo que você não escreva nada no texto:
+   a mensagem chega com uma linha em branco e `Chave Pix: <chave dele>` no
+   final. Se você escrever `{pix}` no texto, a chave entra **naquele lugar**
+   e **não repete** no fim. Se a chave já estiver escrita no texto, também
+   não duplica. Chave vazia = mensagem vai sem Pix. Na lista aparece
+   "Pix cadastrado" ou "sem Pix".
 3. **Enviar por:** meu número (QR Code) / WhatsApp oficial (Meta) / meu
    número com oficial de reserva / oficial com meu número de reserva.
 4. **Horário:** a hora exata do envio das duas caixas dele (ex.: 09:30 — o
@@ -483,10 +493,18 @@ passou, aquela caixa vale a partir do **próximo mês/parcela**.
 - `{valor}` — valor da parcela daquele mês (ou o que falta pagar)
 - `{vencimento}` — data de vencimento da parcela daquele mês
 - `{parcela}` — número da parcela (ex.: 2/12)
-- `{pix}` — chave Pix daquele cliente
+- `{pix}` — chave Pix daquele cliente (opcional no texto: sem `{pix}`, a
+  chave pré-definida entra sozinha no fim da mensagem, `Chave Pix: ...`)
 
-Exemplo caixa Vencimento:
-`Olá, {nome}! Passando para lembrar da mensalidade de {aluno}: {valor}, com vencimento em {vencimento} (parcela {parcela}). Chave Pix: {pix}. Obrigado!`
+Exemplo caixa Vencimento (sem escrever `{pix}` — a chave entra sozinha):
+você escreve `Olá, {nome}! Passando para lembrar da mensalidade de {aluno}: {valor}, com vencimento em {vencimento} (parcela {parcela}). Obrigado!`
+e chega assim:
+
+```
+Olá, Maria! Passando para lembrar da mensalidade de João: R$ 220,00, com vencimento em 15/01/2027 (parcela 2/12). Obrigado!
+
+Chave Pix: <chave pré-definida dela>
+```
 
 Exemplo caixa 5º dia útil:
 `Olá, {nome}! A mensalidade de {aluno} ({valor}, parcela {parcela}) venceu em {vencimento}. Pode pagar pelo Pix: {pix}. Qualquer dúvida, estou à disposição.`
@@ -502,8 +520,8 @@ WhatsApp do cadastro dele, ou ele responde **PARAR** no WhatsApp (opt-out,
 reativável no painel do bot).
 
 No **painel do bot**, as **próximas mensagens programadas** mostram data e
-hora exatas (com segundos), qual caixa é (Vencimento ou 5º dia útil) e qual
-parcela. O **histórico** mostra o **horário programado x horário real** de
+hora exatas (com segundos), qual caixa é (Vencimento ou 5º dia útil), qual
+parcela e a **mensagem como vai chegar**, já com a chave Pix anexada. O **histórico** mostra o **horário programado x horário real** de
 cada envio ("na hora ✓" ou o atraso em segundos; se o servidor estava fora,
 marca recuperação).
 

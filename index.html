@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<script>window.__skip=0;var APPVER=22;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);if(_o.v>APPVER&&_o.h){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}}}catch(e){}</script>
+<script>window.__skip=0;var APPVER=23;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);if(_o.v>APPVER&&_o.h){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}}}catch(e){}</script>
 
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6f5c">
@@ -198,8 +198,8 @@ select.in{appearance:auto}
     <label for="fname">Mãe</label><input class="in" id="fname" placeholder="Nome da mãe" autocomplete="off">
     <label for="fkid">Aluno(a) (opcional)</label><input class="in" id="fkid" placeholder="Nome do filho(a)" autocomplete="off">
     <label for="fphone">WhatsApp com DDD (para o bot enviar a cobrança)</label><input class="in" id="fphone" type="tel" inputmode="tel" placeholder="Ex.: 15 99999-9999" autocomplete="off">
-    <label for="fbotpix">Chave Pix deste cliente (opcional, entra no lugar de {pix})</label>
-    <input class="in" id="fbotpix" placeholder="Chave Pix só deste cliente" autocomplete="off">
+    <label for="fbotpix">Chave Pix deste cliente (vai junto com a mensagem)</label>
+    <input class="in" id="fbotpix" placeholder="Chave Pix só deste cliente — entra no fim da mensagem" autocomplete="off">
     <label for="fbotchannel">Enviar por</label>
     <select class="in" id="fbotchannel">
       <option value="meu">Meu número (QR Code)</option>
@@ -223,7 +223,7 @@ select.in{appearance:auto}
       <label for="fbottext2">Mensagem do 5º dia útil (só deste cliente)</label>
       <textarea class="in" id="fbottext2" rows="4" style="font-family:inherit" placeholder="Olá, {nome}..."></textarea>
     </div>
-    <div class="hint">Variáveis nas duas mensagens: {nome} {aluno} {valor} {vencimento} {parcela} {pix}. Cada caixa envia <b>uma vez por mês, conforme a quantidade de parcelas</b>, só se a parcela daquele mês estiver em aberto (parcela paga não recebe). Dia vazio ou mensagem vazia = aquela caixa não envia. Ao tocar em <b>Salvar</b>, já sincroniza com o bot e começa a valer. Cada cliente recebe <b>exatamente no horário dele</b> — quem está 10:15 recebe 10:15, quem está 10:20 recebe 10:20.</div>
+    <div class="hint">A <b>chave Pix deste cliente vai junto com a mensagem</b>, no fim, automaticamente — nas duas caixas, mesmo sem escrever nada. Se você escrever {pix} no texto, ela entra naquele lugar e não repete no fim. Variáveis nas duas mensagens: {nome} {aluno} {valor} {vencimento} {parcela} {pix}. Cada caixa envia <b>uma vez por mês, conforme a quantidade de parcelas</b>, só se a parcela daquele mês estiver em aberto (parcela paga não recebe). Dia vazio ou mensagem vazia = aquela caixa não envia. Ao tocar em <b>Salvar</b>, já sincroniza com o bot e começa a valer. Cada cliente recebe <b>exatamente no horário dele</b> — quem está 10:15 recebe 10:15, quem está 10:20 recebe 10:20.</div>
     <label for="fval">Valor da mensalidade (R$) — repete em cada parcela</label><input class="in" id="fval" inputmode="decimal" placeholder="0,00">
     <div class="two"><div><label for="fdue">Dia do vencimento</label><input class="in" id="fdue" type="number" inputmode="numeric" min="1" max="31" placeholder="10"></div>
     <div><label for="fn">Parcelas</label><input class="in" id="fn" type="number" inputmode="numeric" min="1" max="12" placeholder="1"></div></div>
