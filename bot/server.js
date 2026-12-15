@@ -34,7 +34,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const MOCK = process.env.MOCK === '1';
 const MOCK_FAIL = process.env.MOCK_FAIL_CHANNEL || '';
 const TZ = 'America/Sao_Paulo';
-const VERSAO_SERVIDOR = 30; // exposta no painel e na sincronizacao (app detecta servidor antigo)
+const VERSAO_SERVIDOR = 31; // exposta no painel e na sincronizacao (app detecta servidor antigo)
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const WA_DIR = path.join(DATA_DIR, 'wa-session');
@@ -534,6 +534,12 @@ function novaSessao(res, req) {
   res.setHeader('Set-Cookie', `recbot=${exp}.${sig}; HttpOnly; Path=/; Max-Age=${30 * 86400}; SameSite=Lax${seguro ? '; Secure' : ''}`);
 }
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+/* ordem alfabetica pt-BR p/ exibicao no painel: ignora maiusculas/acentos
+   (Cátia em C, JÉSSICA em J, VÂNIA em V); aluno desempata. So exibicao:
+   nao reordena dados salvos, ids nem horarios. */
+const cmpNome = (a, b) =>
+  String((a && a.nome) || '').trim().localeCompare(String((b && b.nome) || '').trim(), 'pt-BR', { sensitivity: 'base', numeric: true }) ||
+  String((a && a.aluno) || '').trim().localeCompare(String((b && b.aluno) || '').trim(), 'pt-BR', { sensitivity: 'base' });
 
 function proximoEnvio() {
   if (!S.sync || !S.sync.config || !S.sync.config.enabled || S.paused) return null;
@@ -558,15 +564,16 @@ function statusPublico() {
     if (!agrupadasMap.has(p.cliente.id)) agrupadasMap.set(p.cliente.id, { clienteId: p.cliente.id, nome: p.cliente.nome, aluno: p.cliente.aluno || '', telefone: p.cliente.telefone, quantidade: 0, itens: [] });
     const g = agrupadasMap.get(p.cliente.id); g.quantidade++; g.itens.push(itemProxima(p));
   }
-  const proximasAgrupadas = [...agrupadasMap.values()].map(g => ({ ...g, proxima: g.itens.length ? { data: g.itens[0].data, hora: g.itens[0].hora } : null }));
+  /* lista recolhida em ordem alfabetica; itens de cada cliente ja vem por data/hora */
+  const proximasAgrupadas = [...agrupadasMap.values()].sort(cmpNome).map(g => ({ ...g, proxima: g.itens.length ? { data: g.itens[0].data, hora: g.itens[0].hora } : null }));
   return {
     paused: S.paused, mock: MOCK, versaoServidor: VERSAO_SERVIDOR, proximoEnvio: proximoEnvio(), autoUpdate: updateStatus,
     meuNumero: { status: wa.status, numero: wa.numero, erro: wa.erro, temQr: !!wa.qrDataUrl },
     oficial: { configurado: metaConfigurado(), phoneNumberId: S.meta.phoneNumberId, tokenFinal: S.meta.token ? '••••' + S.meta.token.slice(-4) : '', graphVersion: S.meta.graphVersion, mode: S.meta.mode, templateName: S.meta.templateName, templateLang: S.meta.templateLang, templateParams: S.meta.templateParams, verifyToken: S.meta.verifyToken },
     sync: S.sync ? { recebidoEm: S.sync.recebidoEm, clientes: (S.sync.clientes || []).length, config: S.sync.config } : null,
-    clientes: S.sync ? S.sync.clientes : [],
+    clientes: S.sync ? [...(S.sync.clientes || [])].sort(cmpNome) : [],
     proximasTotal: todasProximas.length,
-    proximasUsuarios: [...porUsuario.values()],
+    proximasUsuarios: [...porUsuario.values()].sort(cmpNome),
     proximasAgrupadas,
     proximas: todasProximas.slice(0, 50).map(itemProxima),
     history: S.history.slice(0, 100).map(({ texto, ...h }) => h),

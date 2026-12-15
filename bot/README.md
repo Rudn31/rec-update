@@ -570,7 +570,11 @@ continua indo completa, com o Pix no fim).
 
 **Próximas programadas recolhidas por cliente e remover (v27/v28):** na
 seção **Próximas mensagens programadas** aparece só o **nome de cada
-cliente** (com quantas mensagens ele tem programadas e o próximo envio).
+cliente** (com quantas mensagens ele tem programadas e o próximo envio),
+em **ordem alfabética** pelo nome da cliente (aluno desempata; maiúsculas
+e acentos não jogam ninguém para o fim). A lista **Clientes
+sincronizados** do painel e a lista da aba **Bot** do app também ficam em
+ordem alfabética (v31).
 **Toque no nome** para abrir todas as programações só daquele cliente
 (data/hora, caixa, canal, parcela, vencimento e valor); toque de novo para
 fechar. No topo da seção tem o botão **"Remover todos"** (com a quantidade)
