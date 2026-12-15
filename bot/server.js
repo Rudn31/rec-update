@@ -34,7 +34,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const MOCK = process.env.MOCK === '1';
 const MOCK_FAIL = process.env.MOCK_FAIL_CHANNEL || '';
 const TZ = 'America/Sao_Paulo';
-const VERSAO_SERVIDOR = 27; // exposta no painel e na sincronizacao (app detecta servidor antigo)
+const VERSAO_SERVIDOR = 28; // exposta no painel e na sincronizacao (app detecta servidor antigo)
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const WA_DIR = path.join(DATA_DIR, 'wa-session');
@@ -543,6 +543,13 @@ function statusPublico() {
     const u = porUsuario.get(p.cliente.id) || { clienteId: p.cliente.id, nome: p.cliente.nome, aluno: p.cliente.aluno || '', quantidade: 0 };
     u.quantidade++; porUsuario.set(p.cliente.id, u);
   }
+  const itemProxima = p => ({ clienteId: p.cliente.id, nome: p.cliente.nome, aluno: p.cliente.aluno, telefone: p.cliente.telefone, data: p.sendDate, hora: p.time + ':00', espacadoMin: p.espacadoMin || 0, programadoPara: new Date(p.epoch).toISOString(), canal: p.cfg.channel, caixa: p.caixa ? p.caixa.nome : '', parcela: p.parcela ? (p.parcela.numero + '/' + p.parcela.total) : '', vencimento: p.parcela.vencimento, valor: p.parcela.valor });
+  const agrupadasMap = new Map();
+  for (const p of todasProximas) {
+    if (!agrupadasMap.has(p.cliente.id)) agrupadasMap.set(p.cliente.id, { clienteId: p.cliente.id, nome: p.cliente.nome, aluno: p.cliente.aluno || '', telefone: p.cliente.telefone, quantidade: 0, itens: [] });
+    const g = agrupadasMap.get(p.cliente.id); g.quantidade++; g.itens.push(itemProxima(p));
+  }
+  const proximasAgrupadas = [...agrupadasMap.values()].map(g => ({ ...g, proxima: g.itens.length ? { data: g.itens[0].data, hora: g.itens[0].hora } : null }));
   return {
     paused: S.paused, mock: MOCK, versaoServidor: VERSAO_SERVIDOR, proximoEnvio: proximoEnvio(), autoUpdate: updateStatus,
     meuNumero: { status: wa.status, numero: wa.numero, erro: wa.erro, temQr: !!wa.qrDataUrl },
@@ -551,7 +558,8 @@ function statusPublico() {
     clientes: S.sync ? S.sync.clientes : [],
     proximasTotal: todasProximas.length,
     proximasUsuarios: [...porUsuario.values()],
-    proximas: todasProximas.slice(0, 50).map(p => ({ clienteId: p.cliente.id, nome: p.cliente.nome, aluno: p.cliente.aluno, telefone: p.cliente.telefone, data: p.sendDate, hora: p.time + ':00', espacadoMin: p.espacadoMin || 0, programadoPara: new Date(p.epoch).toISOString(), canal: p.cfg.channel, caixa: p.caixa ? p.caixa.nome : '', parcela: p.parcela ? (p.parcela.numero + '/' + p.parcela.total) : '', vencimento: p.parcela.vencimento, valor: p.parcela.valor })),
+    proximasAgrupadas,
+    proximas: todasProximas.slice(0, 50).map(itemProxima),
     history: S.history.slice(0, 100).map(({ texto, ...h }) => h),
     optouts: Object.entries(S.optouts).map(([telefone, v]) => ({ telefone, em: v.em, origem: v.origem })),
     appToken: S.appToken, intervalMinSec: S.intervalMinSec, intervalMaxSec: S.intervalMaxSec,
@@ -708,7 +716,14 @@ body{font-family:system-ui,sans-serif;background:#eef3f1;color:#14201c;margin:0;
 label{display:block;font-size:13px;color:#5b6b64;margin:12px 0 5px}input,select,textarea{width:100%;box-sizing:border-box;border:1px solid #d8e2dd;border-radius:12px;padding:12px;font-size:16px;background:#f7faf8}
 button{background:#1f6f5c;color:#fff;border:0;border-radius:12px;padding:12px 18px;font-weight:700;margin-top:12px;cursor:pointer}
 button.alt{background:#fff;color:#14201c;border:1px solid #d8e2dd}button.danger{background:#fbe3e0;color:#c0392b}
-button.pequeno{padding:6px 10px;font-size:13px;margin-top:6px}button:disabled{opacity:.45;cursor:default}
+button.pequeno{padding:6px 10px;font-size:13px;margin-top:6px}
+details.cliente{border-top:1px solid #e4ece8}details.cliente:first-of-type{border-top:0}
+details.cliente>summary{cursor:pointer;padding:14px 4px;font-size:16px;list-style:none}
+details.cliente>summary::-webkit-details-marker{display:none}
+details.cliente>summary::before{content:'▸ ';color:#1f6f5c;font-weight:700}
+details.cliente[open]>summary::before{content:'▾ '}
+details.cliente>summary small{color:#5b6b64;font-size:13px}
+details.cliente .corpo{padding:0 4px 12px}button:disabled{opacity:.45;cursor:default}
 .pill{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700;background:#fdf0d5;color:#a86a00}
 .pill.ok{background:#e0f3e9;color:#1f8f5f}.pill.bad{background:#fbe3e0;color:#c0392b}
 table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:7px 6px;border-top:1px solid #e4ece8;vertical-align:top}
@@ -761,7 +776,7 @@ Webhook para cadastrar na Meta: <code id="webhookUrl"></code> · Verify token: <
 
 <div class="card"><h3>🗓️ Próximas mensagens programadas</h3>
 <button class="danger" id="btnRemoverTodos" onclick="removerTodos()">Remover todos</button>
-<div class="hint">Remover cancela só os envios programados — não apaga cliente, parcelas nem dados do app. Para voltar: abra o cliente no app, deixe "Enviar mensagens para este cliente" <b>Ativado</b> e toque em <b>Salvar</b>.</div>
+<div class="hint">Toque no <b>nome do cliente</b> para abrir as programações dele; toque de novo para fechar. Remover cancela só os envios programados — não apaga cliente, parcelas nem dados do app. Para voltar: abra o cliente no app, deixe "Enviar mensagens para este cliente" <b>Ativado</b> e toque em <b>Salvar</b>.</div>
 <div id="proximas"></div></div>
 <div class="card"><h3>👥 Clientes sincronizados</h3><div id="clientes"></div></div>
 <div class="card"><h3>🚫 Pediram para parar (PARAR)</h3><div id="optouts"></div></div>
@@ -793,10 +808,10 @@ async function carregar(){
   $('appUrl').value=location.origin;$('appToken').value=ST.appToken;
   $('intMin').value=ST.intervalMinSec;$('intMax').value=ST.intervalMaxSec;
   const canalNome=c=>({meu:'meu número',oficial:'oficial',meu_oficial:'meu número (oficial de reserva)',oficial_meu:'oficial (meu número de reserva)'}[c]||c||'—');
-  const qtdUsuario={};(ST.proximasUsuarios||[]).forEach(u=>qtdUsuario[u.clienteId]=u.quantidade);
   $('btnRemoverTodos').textContent='Remover todos'+(ST.proximasTotal?' ('+ST.proximasTotal+')':'');
   $('btnRemoverTodos').disabled=!ST.proximasTotal;
-  $('proximas').innerHTML=ST.proximas.length?ST.proximas.map(p=>'<div class="item"><b>'+esc(p.data.split('-').reverse().join('/'))+' às '+esc(p.hora)+'</b> · '+esc(p.nome)+(p.aluno?' ('+esc(p.aluno)+')':'')+'<div class="linha"><span class="pill ok">'+esc(p.caixa||'—')+'</span> '+esc(canalNome(p.canal))+'</div><div class="linha"><small>Parcela '+esc(p.parcela||'—')+' · vence '+esc(p.vencimento.split('-').reverse().join('/'))+' · R$ '+Number(p.valor).toFixed(2).replace('.',',')+(p.telefone?' · '+esc(p.telefone):'')+(p.espacadoMin?' · horário duplicado: sai +'+p.espacadoMin+'min':'')+'</small></div><button class="danger pequeno" data-remover-usuario="'+esc(p.clienteId)+'" data-nome="'+esc(p.nome)+'" data-qtd="'+(qtdUsuario[p.clienteId]||0)+'" onclick="removerUsuario(this)">Remover deste usuário</button></div>').join('')+(ST.proximasTotal>ST.proximas.length?'<div class="hint">Mostrando as '+ST.proximas.length+' primeiras de '+ST.proximasTotal+' programadas. "Remover todos" e "Remover deste usuário" removem todas, não só as da tela.</div>':''):'<div class="hint">Nenhuma programada. Confira: Bot ativado no app, clientes com WhatsApp e mensagens Ativadas, dia e mensagem preenchidos nas caixas Vencimento/5º dia útil, parcela em aberto, e sincronização feita.</div>';
+  const fmtD=d=>d.split('-').reverse().join('/');
+  $('proximas').innerHTML=(ST.proximasAgrupadas&&ST.proximasAgrupadas.length)?ST.proximasAgrupadas.map(g=>'<details class="cliente"><summary><b>'+esc(g.nome)+(g.aluno?' ('+esc(g.aluno)+')':'')+'</b> <small>'+g.quantidade+' mensagem(ns) programada(s)'+(g.proxima?' · próxima '+esc(fmtD(g.proxima.data))+' às '+esc(g.proxima.hora):'')+'</small></summary><div class="corpo"><button class="danger pequeno" data-remover-usuario="'+esc(g.clienteId)+'" data-nome="'+esc(g.nome)+'" data-qtd="'+g.quantidade+'" onclick="removerUsuario(this)">Remover deste usuário</button>'+g.itens.map(p=>'<div class="item"><b>'+esc(fmtD(p.data))+' às '+esc(p.hora)+'</b><div class="linha"><span class="pill ok">'+esc(p.caixa||'—')+'</span> '+esc(canalNome(p.canal))+'</div><div class="linha"><small>Parcela '+esc(p.parcela||'—')+' · vence '+esc(fmtD(p.vencimento))+' · R$ '+Number(p.valor).toFixed(2).replace('.',',')+(p.telefone?' · '+esc(p.telefone):'')+(p.espacadoMin?' · horário duplicado: sai +'+p.espacadoMin+'min':'')+'</small></div></div>').join('')+'</div></details>').join(''):'<div class="hint">Nenhuma programada. Confira: Bot ativado no app, clientes com WhatsApp e mensagens Ativadas, dia e mensagem preenchidos nas caixas Vencimento/5º dia útil, parcela em aberto, e sincronização feita.</div>';
   $('clientes').innerHTML=ST.clientes.length?'<table><tr><th>Cliente</th><th>WhatsApp</th><th>Situação</th><th>Próxima parcela</th></tr>'+ST.clientes.map(c=>'<tr><td>'+esc(c.nome)+(c.aluno?' ('+esc(c.aluno)+')':'')+'</td><td>'+(c.telefone?esc(c.telefone):'<b>sem número</b>')+'</td><td>'+esc(c.situacao)+'</td><td>'+(c.parcela?esc(c.parcela.vencimento.split('-').reverse().join('/'))+' · R$ '+Number(c.parcela.valor).toFixed(2).replace('.',','):'—')+'</td></tr>').join('')+'</table>':'<div class="hint">Nenhum cliente sincronizado ainda.</div>';
   $('optouts').innerHTML=ST.optouts.length?ST.optouts.map(o=>'<p>'+esc(o.telefone)+' · '+esc(new Date(o.em).toLocaleString('pt-BR'))+' ('+esc(o.origem)+') <button class="alt" onclick="reativar(\\''+esc(o.telefone)+'\\')">Voltar a receber</button></p>').join(''):'<div class="hint">Ninguém pediu para parar.</div>';
   const fmtH=iso=>iso?new Date(iso).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—';

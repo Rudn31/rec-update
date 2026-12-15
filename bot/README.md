@@ -566,9 +566,13 @@ necessário: data e hora exatas (com segundos), cliente, qual caixa é
 despejar o texto inteiro da mensagem nem a chave Pix na lista (a mensagem
 continua indo completa, com o Pix no fim).
 
-**Remover programações no painel (v27):** na seção **Próximas mensagens
-programadas** tem o botão **"Remover todos"** (no topo, com a quantidade) e,
-em cada linha, **"Remover deste usuário"**. Os dois pedem **confirmação**
+**Próximas programadas recolhidas por cliente e remover (v27/v28):** na
+seção **Próximas mensagens programadas** aparece só o **nome de cada
+cliente** (com quantas mensagens ele tem programadas e o próximo envio).
+**Toque no nome** para abrir todas as programações só daquele cliente
+(data/hora, caixa, canal, parcela, vencimento e valor); toque de novo para
+fechar. No topo da seção tem o botão **"Remover todos"** (com a quantidade)
+e, dentro do cliente aberto, **"Remover deste usuário"**. Os dois pedem **confirmação**
 antes (o de todos mostra quantas mensagens serão removidas; o do usuário
 nomeia o usuário) e removem **todas** as programações daquele usuário/todos
 (todas as parcelas e caixas), não só as que aparecem na tela. Remover
