@@ -560,9 +560,11 @@ deixe as duas caixas vazias, tire o WhatsApp do cadastro dele, ou ele
 responde **PARAR** no WhatsApp (opt-out, reativável no painel do bot). Na
 lista da aba Bot aparece **mensagens ativadas/desativadas** de cada cliente.
 
-No **painel do bot**, as **próximas mensagens programadas** mostram data e
-hora exatas (com segundos), qual caixa é (Vencimento ou 5º dia útil), qual
-parcela e a **mensagem como vai chegar**, já com a chave Pix anexada. O **histórico** mostra o **horário programado x horário real** de
+No **painel do bot**, as **próximas mensagens programadas** mostram só o
+necessário: data e hora exatas (com segundos), cliente, qual caixa é
+(Vencimento ou 5º dia útil), canal, parcela, vencimento e valor — sem
+despejar o texto inteiro da mensagem nem a chave Pix na lista (a mensagem
+continua indo completa, com o Pix no fim). O **histórico** mostra o **horário programado x horário real** de
 cada envio ("na hora ✓" ou o atraso em segundos; se o servidor estava fora,
 marca recuperação).
 

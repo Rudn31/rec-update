@@ -1,8 +1,8 @@
 {
-  "versao": 25,
+  "versao": 26,
   "arquivos": {
-    "server.js": "c4959e7e9ab6a6f8f6d64c0e5fb3fd7c44d0f8394f2eccf79650d8bd6900e1cd",
+    "server.js": "2c8ab9454d4deffd50c8d65fbb8d6d81e8e64619bd0b171d20112b8f31966401",
     "package.json": "3976cf27f1c1c5ac66d799532c6d1493f792acab753e92f1e2ffd96946160a91",
-    "README.md": "b17d7c0bf9703a02aa94be4ca72fed236841124fa9c46ddaf8eaab89c75d934c"
+    "README.md": "536f633e7b33ee65babc69c21c10a167b23c06b16e439bf67cf9e9976f37be8a"
   }
 }

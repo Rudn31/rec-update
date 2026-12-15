@@ -34,7 +34,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const MOCK = process.env.MOCK === '1';
 const MOCK_FAIL = process.env.MOCK_FAIL_CHANNEL || '';
 const TZ = 'America/Sao_Paulo';
-const VERSAO_SERVIDOR = 25; // exposta no painel e na sincronizacao (app detecta servidor antigo)
+const VERSAO_SERVIDOR = 26; // exposta no painel e na sincronizacao (app detecta servidor antigo)
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const WA_DIR = path.join(DATA_DIR, 'wa-session');
@@ -540,8 +540,8 @@ function statusPublico() {
     oficial: { configurado: metaConfigurado(), phoneNumberId: S.meta.phoneNumberId, tokenFinal: S.meta.token ? '••••' + S.meta.token.slice(-4) : '', graphVersion: S.meta.graphVersion, mode: S.meta.mode, templateName: S.meta.templateName, templateLang: S.meta.templateLang, templateParams: S.meta.templateParams, verifyToken: S.meta.verifyToken },
     sync: S.sync ? { recebidoEm: S.sync.recebidoEm, clientes: (S.sync.clientes || []).length, config: S.sync.config } : null,
     clientes: S.sync ? S.sync.clientes : [],
-    proximas: programacoes(hoje).filter(p => p.sendDate >= hoje && !p.jaEnviado).slice(0, 50).map(p => ({ nome: p.cliente.nome, aluno: p.cliente.aluno, telefone: p.cliente.telefone, data: p.sendDate, hora: p.time + ':00', espacadoMin: p.espacadoMin || 0, programadoPara: new Date(p.epoch).toISOString(), canal: p.cfg.channel, caixa: p.caixa ? p.caixa.nome : '', parcela: p.parcela ? (p.parcela.numero + '/' + p.parcela.total) : '', vencimento: p.parcela.vencimento, valor: p.parcela.valor, texto: renderText(p.cfg.text, p.cliente, S.sync.config) })),
-    history: S.history.slice(0, 100),
+    proximas: programacoes(hoje).filter(p => p.sendDate >= hoje && !p.jaEnviado).slice(0, 50).map(p => ({ nome: p.cliente.nome, aluno: p.cliente.aluno, telefone: p.cliente.telefone, data: p.sendDate, hora: p.time + ':00', espacadoMin: p.espacadoMin || 0, programadoPara: new Date(p.epoch).toISOString(), canal: p.cfg.channel, caixa: p.caixa ? p.caixa.nome : '', parcela: p.parcela ? (p.parcela.numero + '/' + p.parcela.total) : '', vencimento: p.parcela.vencimento, valor: p.parcela.valor })),
+    history: S.history.slice(0, 100).map(({ texto, ...h }) => h),
     optouts: Object.entries(S.optouts).map(([telefone, v]) => ({ telefone, em: v.em, origem: v.origem })),
     appToken: S.appToken, intervalMinSec: S.intervalMinSec, intervalMaxSec: S.intervalMaxSec,
   };
@@ -669,6 +669,7 @@ button.alt{background:#fff;color:#14201c;border:1px solid #d8e2dd}button.danger{
 .pill.ok{background:#e0f3e9;color:#1f8f5f}.pill.bad{background:#fbe3e0;color:#c0392b}
 table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:7px 6px;border-top:1px solid #e4ece8;vertical-align:top}
 .hint{font-size:13px;color:#5b6b64}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:560px){.two{grid-template-columns:1fr}}
+.item{border-top:1px solid #e4ece8;padding:10px 0}.item:first-child{border-top:0}.item b{font-size:15px}.item small{color:#5b6b64}.item .linha{margin-top:3px;font-size:14px}
 code{background:#eef3f1;padding:2px 6px;border-radius:6px;word-break:break-all}img.qr{width:260px;max-width:80vw;display:block;margin:12px auto}
 </style></head><body><div class="wrap">
 <h1>🤖 REC Bot WhatsApp</h1>__AVISO_HTTP__
@@ -744,11 +745,12 @@ async function carregar(){
   $('webhookUrl').textContent=location.origin+'/webhook/meta';$('verifyToken').textContent=of.verifyToken;
   $('appUrl').value=location.origin;$('appToken').value=ST.appToken;
   $('intMin').value=ST.intervalMinSec;$('intMax').value=ST.intervalMaxSec;
-  $('proximas').innerHTML=ST.proximas.length?'<table><tr><th>Quando</th><th>Cliente</th><th>Caixa</th><th>Canal</th><th>Parcela</th><th>Mensagem (como vai chegar)</th></tr>'+ST.proximas.map(p=>'<tr><td>'+esc(p.data.split('-').reverse().join('/'))+' '+esc(p.hora)+(p.espacadoMin?'<br><small>horário duplicado: sai +'+p.espacadoMin+'min</small>':'')+'</td><td>'+esc(p.nome)+(p.aluno?' ('+esc(p.aluno)+')':'')+'<br><small>'+esc(p.telefone)+'</small></td><td>'+esc(p.caixa||'—')+'</td><td>'+esc(p.canal)+'</td><td>'+esc(p.parcela||'')+' · vence '+esc(p.vencimento.split('-').reverse().join('/'))+' · R$ '+Number(p.valor).toFixed(2).replace('.',',')+'</td><td><small style="white-space:pre-wrap">'+esc(p.texto||'')+'</small></td></tr>').join('')+'</table>':'<div class="hint">Nenhuma programada. Confira: Bot ativado no app, clientes com WhatsApp e mensagens Ativadas, dia e mensagem preenchidos nas caixas Vencimento/5º dia útil, parcela em aberto, e sincronização feita.</div>';
+  const canalNome=c=>({meu:'meu número',oficial:'oficial',meu_oficial:'meu número (oficial de reserva)',oficial_meu:'oficial (meu número de reserva)'}[c]||c||'—');
+  $('proximas').innerHTML=ST.proximas.length?ST.proximas.map(p=>'<div class="item"><b>'+esc(p.data.split('-').reverse().join('/'))+' às '+esc(p.hora)+'</b> · '+esc(p.nome)+(p.aluno?' ('+esc(p.aluno)+')':'')+'<div class="linha"><span class="pill ok">'+esc(p.caixa||'—')+'</span> '+esc(canalNome(p.canal))+'</div><div class="linha"><small>Parcela '+esc(p.parcela||'—')+' · vence '+esc(p.vencimento.split('-').reverse().join('/'))+' · R$ '+Number(p.valor).toFixed(2).replace('.',',')+(p.telefone?' · '+esc(p.telefone):'')+(p.espacadoMin?' · horário duplicado: sai +'+p.espacadoMin+'min':'')+'</small></div></div>').join(''):'<div class="hint">Nenhuma programada. Confira: Bot ativado no app, clientes com WhatsApp e mensagens Ativadas, dia e mensagem preenchidos nas caixas Vencimento/5º dia útil, parcela em aberto, e sincronização feita.</div>';
   $('clientes').innerHTML=ST.clientes.length?'<table><tr><th>Cliente</th><th>WhatsApp</th><th>Situação</th><th>Próxima parcela</th></tr>'+ST.clientes.map(c=>'<tr><td>'+esc(c.nome)+(c.aluno?' ('+esc(c.aluno)+')':'')+'</td><td>'+(c.telefone?esc(c.telefone):'<b>sem número</b>')+'</td><td>'+esc(c.situacao)+'</td><td>'+(c.parcela?esc(c.parcela.vencimento.split('-').reverse().join('/'))+' · R$ '+Number(c.parcela.valor).toFixed(2).replace('.',','):'—')+'</td></tr>').join('')+'</table>':'<div class="hint">Nenhum cliente sincronizado ainda.</div>';
   $('optouts').innerHTML=ST.optouts.length?ST.optouts.map(o=>'<p>'+esc(o.telefone)+' · '+esc(new Date(o.em).toLocaleString('pt-BR'))+' ('+esc(o.origem)+') <button class="alt" onclick="reativar(\\''+esc(o.telefone)+'\\')">Voltar a receber</button></p>').join(''):'<div class="hint">Ninguém pediu para parar.</div>';
   const fmtH=iso=>iso?new Date(iso).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—';
-  $('historico').innerHTML=ST.history.length?'<table><tr><th>Programado</th><th>Enviado (real)</th><th>Cliente</th><th>Caixa</th><th>Canal</th><th>Resultado</th></tr>'+ST.history.map(h=>'<tr><td>'+esc(fmtH(h.programadoPara))+'</td><td>'+esc(fmtH(h.em))+(h.atrasoSeg!=null?'<br><small>'+(h.atrasoSeg<=2?'na hora ✓':'atraso de '+h.atrasoSeg+'s')+'</small>':'')+'</td><td>'+esc(h.nome)+'<br><small>'+esc(h.telefone)+'</small></td><td>'+esc(h.caixa||'—')+(h.parcela?'<br><small>parcela '+esc(h.parcela)+'</small>':'')+'</td><td>'+esc(h.canal||'—')+'</td><td>'+esc(h.resultado)+(h.detalhe?'<br><small>'+esc(h.detalhe)+'</small>':'')+'</td></tr>').join('')+'</table>':'<div class="hint">Nenhum envio ainda. Aqui você confere a pontualidade: horário programado x horário real de cada envio.</div>';
+  $('historico').innerHTML=ST.history.length?ST.history.map(h=>'<div class="item"><b>'+esc(h.nome)+'</b>'+(h.caixa?' · '+esc(h.caixa):'')+(h.parcela?' · parcela '+esc(h.parcela):'')+'<div class="linha"><small>Programado '+esc(fmtH(h.programadoPara))+' · enviado '+esc(fmtH(h.em))+(h.atrasoSeg!=null?' · '+(h.atrasoSeg<=2?'na hora ✓':'atraso de '+h.atrasoSeg+'s'):'')+'</small></div><div class="linha">'+esc(h.resultado)+(h.canal?' · '+esc(canalNome(h.canal)):'')+(h.detalhe?'<br><small>'+esc(h.detalhe)+'</small>':'')+'</div></div>').join(''):'<div class="hint">Nenhum envio ainda. Aqui você confere a pontualidade: horário programado x horário real de cada envio.</div>';
   qr();
 }
 async function qr(){try{const q=await api('/api/admin/wa/qr');$('qrBox').innerHTML=q.qr?'<img class="qr" src="'+q.qr+'" alt="QR Code do WhatsApp"><div class="hint" style="text-align:center">Leia com o WhatsApp do seu celular. O QR muda a cada poucos segundos; esta tela atualiza sozinha.</div>':''}catch(e){}}
