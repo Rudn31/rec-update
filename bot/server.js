@@ -1,0 +1,529 @@
+'use strict';
+/* REC Bot WhatsApp — servidor do bot do REC Control Cliente.
+   Canais: numero pessoal (WhatsApp Web via Baileys/QR) e WhatsApp oficial (Meta Cloud API).
+   Sem segredos no codigo: senha/token vem do ambiente (instalador) e ficam em DATA_DIR/state.json (600). */
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const PORT = +(process.env.PORT || 8898);
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const MOCK = process.env.MOCK === '1';
+const MOCK_FAIL = process.env.MOCK_FAIL_CHANNEL || '';
+const TZ = 'America/Sao_Paulo';
+fs.mkdirSync(DATA_DIR, { recursive: true });
+const STATE_FILE = path.join(DATA_DIR, 'state.json');
+const WA_DIR = path.join(DATA_DIR, 'wa-session');
+
+const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex');
+const rand = (n = 24) => crypto.randomBytes(n).toString('base64url');
+const nowISO = () => new Date().toISOString();
+const soDigitos = s => String(s || '').replace(/\D/g, '');
+function normPhone(s) { let d = soDigitos(s); if (d.startsWith('00')) d = d.slice(2); if (d.length === 10 || d.length === 11) d = '55' + d; return d; }
+const brl = v => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+const fmtData = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : '';
+
+function estadoPadrao() {
+  return {
+    adminPassHash: process.env.ADMIN_PASSWORD ? sha(process.env.ADMIN_PASSWORD) : sha('admin'),
+    appToken: process.env.APP_TOKEN || rand(24),
+    sessionSecret: rand(32),
+    paused: false,
+    intervalMinSec: 20, intervalMaxSec: 40,
+    meta: { phoneNumberId: '', token: '', graphVersion: 'v21.0', mode: 'template', templateName: 'cobranca_mensalidade', templateLang: 'pt_BR', templateParams: ['nome', 'aluno', 'valor', 'vencimento'], verifyToken: rand(18) },
+    sync: null,           // {recebidoEm, config, clientes:[...]}
+    optouts: {},          // telefone -> {em, origem}
+    sentKeys: {},         // chave anti-duplicado -> {em, canal, resultado}
+    attempts: {},         // chave -> {n, ultima}
+    history: [],          // {id, em, clienteId, nome, telefone, canal, resultado, detalhe, messageId}
+  };
+}
+let S;
+try { S = Object.assign(estadoPadrao(), JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'))); }
+catch (e) { S = estadoPadrao(); }
+S.meta = Object.assign(estadoPadrao().meta, S.meta || {});
+if (!S.meta.verifyToken) S.meta.verifyToken = rand(18);
+let saveT = null;
+function save() {
+  clearTimeout(saveT);
+  saveT = setTimeout(() => {
+    try { fs.writeFileSync(STATE_FILE + '.tmp', JSON.stringify(S), { mode: 0o600 }); fs.renameSync(STATE_FILE + '.tmp', STATE_FILE); try { fs.chmodSync(STATE_FILE, 0o600); } catch (e) {} }
+    catch (e) { console.error('salvar estado:', e.message); }
+  }, 150);
+}
+save();
+
+/* ---------- fuso America/Sao_Paulo ---------- */
+function agoraSP(d = new Date()) {
+  const p = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).formatToParts(d);
+  const o = {}; p.forEach(x => o[x.type] = x.value);
+  return { date: `${o.year}-${o.month}-${o.day}`, time: `${o.hour === '24' ? '00' : o.hour}:${o.minute}`, minutes: (+(o.hour === '24' ? 0 : o.hour)) * 60 + (+o.minute) };
+}
+const addDays = (dateStr, n) => { const d = new Date(dateStr + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+function clampDay(y, m, day) { const last = new Date(Date.UTC(y, m, 0)).getUTCDate(); return `${y}-${String(m).padStart(2, '0')}-${String(Math.min(day, last)).padStart(2, '0')}`; }
+
+/* ---------- regra de envio ---------- */
+function configEfetiva(cliente, geral) {
+  const b = cliente.bot || {};
+  if (b.mode === 'off') return null;
+  if (b.mode === 'custom') return Object.assign({}, geral, { channel: b.channel, ruleType: b.ruleType, ruleDays: b.ruleDays, fixedDay: b.fixedDay, time: b.time, text: b.text || geral.text });
+  return geral;
+}
+function dataEnvio(cfg, vencimento) {
+  if (!vencimento) return null;
+  if (cfg.ruleType === 'nodia') return vencimento;
+  if (cfg.ruleType === 'depois') return addDays(vencimento, +(cfg.ruleDays || 0));
+  if (cfg.ruleType === 'fixo') return clampDay(+vencimento.slice(0, 4), +vencimento.slice(5, 7), +(cfg.fixedDay || 10));
+  return addDays(vencimento, -(+(cfg.ruleDays || 0))); // antes
+}
+function renderText(texto, cliente, geral) {
+  const p = cliente.parcela || {};
+  const vars = {
+    nome: cliente.nome || '', aluno: cliente.aluno || cliente.nome || '',
+    valor: brl(p.valor), vencimento: fmtData(p.vencimento),
+    parcela: p.numero ? (p.total > 1 ? `${p.numero}/${p.total}` : String(p.numero)) : '',
+    pix: (geral && geral.pix) || '',
+  };
+  return String(texto || '').replace(/\{(nome|aluno|valor|vencimento|parcela|pix)\}/g, (m, k) => vars[k]);
+}
+function chaveEnvio(cliente, cfg, sendDate) {
+  const p = cliente.parcela || {};
+  return [cliente.id, p.numero || 0, p.vencimento || '', cfg.ruleType, cfg.ruleDays || 0, cfg.fixedDay || 0, sendDate].join('|');
+}
+/* proximas programacoes (previa) e devidas agora */
+function programacoes(hoje) {
+  const out = [];
+  if (!S.sync || !S.sync.config) return out;
+  const geral = S.sync.config;
+  for (const c of S.sync.clientes || []) {
+    if (!c.parcela || !c.telefone) continue;               // pago integral ou sem WhatsApp
+    if (S.optouts[c.telefone]) continue;
+    const cfg = configEfetiva(c, geral);
+    if (!cfg) continue;
+    const sendDate = dataEnvio(cfg, c.parcela.vencimento);
+    if (!sendDate) continue;
+    const situacaoNoDia = c.parcela.vencimento < sendDate ? 'atrasado' : 'pendente';
+    if (geral.audience === 'pendentes' && situacaoNoDia !== 'pendente') continue;
+    if (geral.audience === 'atrasados' && situacaoNoDia !== 'atrasado') continue;
+    out.push({ cliente: c, cfg, sendDate, time: cfg.time || '09:00', key: chaveEnvio(c, cfg, sendDate), jaEnviado: !!S.sentKeys[chaveEnvio(c, cfg, sendDate)] });
+  }
+  return out.sort((a, b) => (a.sendDate + a.time).localeCompare(b.sendDate + b.time));
+}
+
+/* ---------- canal meu numero (Baileys) ---------- */
+const wa = { sock: null, status: MOCK ? 'conectado' : 'desconectado', numero: MOCK ? '5511999999999' : '', qrDataUrl: '', erro: '', starting: false, tentativas: 0 };
+async function waStart() {
+  if (MOCK || wa.starting || wa.sock) return;
+  wa.starting = true;
+  try {
+    const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
+    const pino = require('pino');
+    const QRCode = require('qrcode');
+    const { state, saveCreds } = await useMultiFileAuthState(WA_DIR);
+    let version; try { version = (await fetchLatestBaileysVersion()).version; } catch (e) {}
+    const sock = makeWASocket({ auth: state, version, logger: pino({ level: 'silent' }), printQRInTerminal: false, browser: ['REC Bot', 'Chrome', '1.0'] });
+    wa.sock = sock;
+    sock.ev.on('creds.update', saveCreds);
+    sock.ev.on('connection.update', async u => {
+      if (u.qr) { wa.status = 'aguardando_qr'; wa.tentativas = 0; wa.erro = ''; try { wa.qrDataUrl = await QRCode.toDataURL(u.qr); } catch (e) {} }
+      if (u.connection === 'open') {
+        wa.status = 'conectado'; wa.qrDataUrl = ''; wa.erro = ''; wa.tentativas = 0;
+        wa.numero = soDigitos((sock.user && sock.user.id || '').split(':')[0].split('@')[0]);
+        console.log('WhatsApp pessoal conectado:', wa.numero);
+      }
+      if (u.connection === 'close') {
+        const code = u.lastDisconnect && u.lastDisconnect.error && u.lastDisconnect.error.output && u.lastDisconnect.error.output.statusCode;
+        wa.sock = null; wa.numero = '';
+        if (code === DisconnectReason.loggedOut) {
+          wa.status = 'desconectado'; wa.erro = 'Sessao encerrada no celular. Leia o QR de novo.';
+          try { fs.rmSync(WA_DIR, { recursive: true, force: true }); } catch (e) {}
+        } else {
+          wa.status = 'reconectando';
+          const msg = u.lastDisconnect && u.lastDisconnect.error && u.lastDisconnect.error.message;
+          wa.erro = 'Conexao caiu' + (code ? ' (codigo ' + code + ')' : '') + (msg ? ': ' + String(msg).split('\n')[0] : '') + ' — tentando de novo sozinho.';
+          console.log('WhatsApp pessoal caiu:', code, msg);
+        }
+        wa.starting = false;
+        wa.tentativas++;
+        setTimeout(() => waStart().catch(() => {}), Math.min(60000, 4000 * wa.tentativas));
+      }
+    });
+    sock.ev.on('messages.upsert', m => {
+      for (const msg of m.messages || []) {
+        if (msg.key.fromMe) continue;
+        const texto = (msg.message && (msg.message.conversation || (msg.message.extendedTextMessage || {}).text) || '').trim().toUpperCase();
+        const tel = normPhone((msg.key.remoteJid || '').split('@')[0]);
+        if (texto === 'PARAR' && tel) { S.optouts[tel] = { em: nowISO(), origem: 'meu numero' }; save(); console.log('opt-out', tel); }
+      }
+    });
+  } catch (e) { wa.status = 'erro'; wa.erro = e.message; console.error('Baileys:', e.message); }
+  wa.starting = false;
+}
+async function waLogout() {
+  if (MOCK) { wa.status = 'desconectado'; wa.numero = ''; return; }
+  try { if (wa.sock) await wa.sock.logout(); } catch (e) {}
+  try { if (wa.sock) wa.sock.end(); } catch (e) {}
+  wa.sock = null; wa.status = 'desconectado'; wa.numero = ''; wa.qrDataUrl = '';
+  try { fs.rmSync(WA_DIR, { recursive: true, force: true }); } catch (e) {}
+  setTimeout(() => waStart().catch(() => {}), 1500);
+}
+async function enviarMeuNumero(telefone, texto) {
+  if (MOCK) {
+    if (MOCK_FAIL === 'meu') throw Object.assign(new Error('mock: falha no meu numero'), { definitivo: true });
+    if (wa.status !== 'conectado') throw Object.assign(new Error('meu numero desconectado'), { desconectado: true });
+    return { messageId: 'mock-meu-' + rand(6) };
+  }
+  if (!wa.sock || wa.status !== 'conectado') throw Object.assign(new Error('meu numero desconectado (leia o QR no painel do bot)'), { desconectado: true });
+  const jid = normPhone(telefone) + '@s.whatsapp.net';
+  const r = await wa.sock.sendMessage(jid, { text: texto });
+  return { messageId: r && r.key && r.key.id || '' };
+}
+
+/* ---------- canal oficial (Meta Cloud API) ---------- */
+function metaConfigurado() { return !!(S.meta.phoneNumberId && S.meta.token); }
+function buildTemplatePayload(telefone, cliente, geral) {
+  const p = cliente.parcela || {};
+  const valores = { nome: cliente.nome || '', aluno: cliente.aluno || cliente.nome || '', valor: brl(p.valor), vencimento: fmtData(p.vencimento), parcela: p.numero ? String(p.numero) : '', pix: (geral && geral.pix) || '' };
+  return {
+    messaging_product: 'whatsapp', to: normPhone(telefone), type: 'template',
+    template: {
+      name: S.meta.templateName, language: { code: S.meta.templateLang },
+      components: [{ type: 'body', parameters: (S.meta.templateParams || []).map(k => ({ type: 'text', text: String(valores[k] != null ? valores[k] : '') })) }],
+    },
+  };
+}
+async function enviarOficial(telefone, texto, cliente, geral) {
+  if (MOCK) {
+    if (MOCK_FAIL === 'oficial') throw Object.assign(new Error('mock: falha no oficial'), { definitivo: true });
+    return { messageId: 'mock-meta-' + rand(6) };
+  }
+  if (!metaConfigurado()) throw Object.assign(new Error('WhatsApp oficial nao configurado no painel do bot'), { desconectado: true });
+  const payload = S.meta.mode === 'template' && cliente
+    ? buildTemplatePayload(telefone, cliente, geral)
+    : { messaging_product: 'whatsapp', to: normPhone(telefone), type: 'text', text: { body: texto } };
+  let r;
+  try {
+    r = await fetch(`https://graph.facebook.com/${S.meta.graphVersion}/${S.meta.phoneNumberId}/messages`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + S.meta.token },
+      body: JSON.stringify(payload), signal: AbortSignal.timeout(30000),
+    });
+  } catch (e) { throw Object.assign(new Error('rede com a Meta falhou; envio incerto: ' + e.message), { incerto: true }); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error('Meta: ' + ((j.error && j.error.message) || r.status)), { definitivo: true });
+  return { messageId: j.messages && j.messages[0] && j.messages[0].id || '' };
+}
+
+/* ---------- envio com reserva ---------- */
+function ordemCanais(channel) {
+  return { meu: ['meu'], oficial: ['oficial'], meu_oficial: ['meu', 'oficial'], oficial_meu: ['oficial', 'meu'] }[channel] || ['meu'];
+}
+function registrarHistorico(h) { S.history.unshift(Object.assign({ id: rand(8), em: nowISO() }, h)); S.history = S.history.slice(0, 500); save(); }
+async function enviarComReserva(channel, telefone, texto, cliente, geral) {
+  const erros = [];
+  for (const canal of ordemCanais(channel)) {
+    try {
+      const r = canal === 'meu' ? await enviarMeuNumero(telefone, texto) : await enviarOficial(telefone, texto, cliente, geral);
+      return { canal, messageId: r.messageId, erros };
+    } catch (e) {
+      erros.push(canal + ': ' + e.message);
+      if (e.incerto) throw Object.assign(e, { canal, erros }); // nao tenta reserva: pode duplicar
+    }
+  }
+  throw Object.assign(new Error(erros.join(' | ')), { erros, desconectado: erros.every(x => /desconectado|nao configurado/.test(x)) });
+}
+
+/* ---------- agendador ---------- */
+let filaRodando = false;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function runScheduler(force) {
+  const agora = agoraSP();
+  const resultado = { verificados: 0, enviados: 0, pulados: 0, erros: [] };
+  if (!S.sync || !S.sync.config || !S.sync.config.enabled || S.paused) return resultado;
+  if (filaRodando) return resultado;
+  const devidas = programacoes(agora.date).filter(p => {
+    if (p.sendDate !== agora.date || p.jaEnviado) return false;
+    const [hh, mm] = p.time.split(':').map(Number);
+    const inicio = hh * 60 + mm;
+    const limite = Math.max(20 * 60, inicio + 59); // catch-up no mesmo dia ate 20h
+    return agora.minutes >= inicio && agora.minutes <= limite;
+  });
+  filaRodando = true;
+  try {
+    for (const p of devidas) {
+      resultado.verificados++;
+      const att = S.attempts[p.key];
+      if (att && att.n >= 3 && Date.now() - att.ultima < 10 * 60 * 1000 && !force) { resultado.pulados++; continue; }
+      const texto = renderText(p.cfg.text, p.cliente, S.sync.config);
+      try {
+        const r = await enviarComReserva(p.cfg.channel, p.cliente.telefone, texto, p.cliente, S.sync.config);
+        S.sentKeys[p.key] = { em: nowISO(), canal: r.canal, resultado: 'enviado' };
+        delete S.attempts[p.key]; save();
+        registrarHistorico({ clienteId: p.cliente.id, nome: p.cliente.nome, telefone: p.cliente.telefone, canal: r.canal, resultado: 'enviado', detalhe: r.erros.length ? 'reserva apos: ' + r.erros.join(' | ') : '', messageId: r.messageId, texto });
+        resultado.enviados++;
+      } catch (e) {
+        resultado.erros.push(p.cliente.nome + ': ' + e.message);
+        if (e.incerto) {
+          S.sentKeys[p.key] = { em: nowISO(), canal: e.canal || '', resultado: 'incerto' }; save();
+          registrarHistorico({ clienteId: p.cliente.id, nome: p.cliente.nome, telefone: p.cliente.telefone, canal: e.canal || '', resultado: 'incerto (nao repetido p/ nao duplicar)', detalhe: e.message, texto });
+        } else {
+          S.attempts[p.key] = { n: (att ? att.n : 0) + 1, ultima: Date.now() }; save();
+          registrarHistorico({ clienteId: p.cliente.id, nome: p.cliente.nome, telefone: p.cliente.telefone, canal: '', resultado: 'falhou', detalhe: e.message, texto });
+          if (!e.desconectado && S.attempts[p.key].n >= 3) { S.sentKeys[p.key] = { em: nowISO(), canal: '', resultado: 'falhou' }; save(); }
+        }
+      }
+      if (!MOCK) {
+        const usaPessoal = ordemCanais(p.cfg.channel).includes('meu');
+        const seg = usaPessoal ? S.intervalMinSec + Math.random() * Math.max(0, S.intervalMaxSec - S.intervalMinSec) : 2;
+        await sleep(seg * 1000);
+      }
+    }
+  } finally { filaRodando = false; }
+  return resultado;
+}
+
+/* ---------- HTTP ---------- */
+function json(res, code, obj) { const b = JSON.stringify(obj); res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS' }); res.end(b); }
+function bodyJSON(req) { return new Promise((resolve, reject) => { let d = ''; req.on('data', c => { d += c; if (d.length > 5e6) req.destroy(); }); req.on('end', () => { try { resolve(d ? JSON.parse(d) : {}); } catch (e) { reject(e); } }); req.on('error', reject); }); }
+function cookie(req, nome) { const m = ('; ' + (req.headers.cookie || '')).split('; ' + nome + '='); return m.length > 1 ? decodeURIComponent(m[1].split(';')[0]) : ''; }
+function sessaoValida(req) {
+  const c = cookie(req, 'recbot'); const [exp, sig] = c.split('.');
+  if (!exp || !sig || +exp < Date.now()) return false;
+  return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(crypto.createHmac('sha256', S.sessionSecret).update(exp).digest('base64url')));
+}
+function novaSessao(res) {
+  const exp = String(Date.now() + 30 * 864e5);
+  const sig = crypto.createHmac('sha256', S.sessionSecret).update(exp).digest('base64url');
+  res.setHeader('Set-Cookie', `recbot=${exp}.${sig}; HttpOnly; Path=/; Max-Age=${30 * 86400}; SameSite=Lax`);
+}
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function statusPublico() {
+  const hoje = agoraSP().date;
+  return {
+    paused: S.paused, mock: MOCK,
+    meuNumero: { status: wa.status, numero: wa.numero, erro: wa.erro, temQr: !!wa.qrDataUrl },
+    oficial: { configurado: metaConfigurado(), phoneNumberId: S.meta.phoneNumberId, tokenFinal: S.meta.token ? '••••' + S.meta.token.slice(-4) : '', graphVersion: S.meta.graphVersion, mode: S.meta.mode, templateName: S.meta.templateName, templateLang: S.meta.templateLang, templateParams: S.meta.templateParams, verifyToken: S.meta.verifyToken },
+    sync: S.sync ? { recebidoEm: S.sync.recebidoEm, clientes: (S.sync.clientes || []).length, config: S.sync.config } : null,
+    clientes: S.sync ? S.sync.clientes : [],
+    proximas: programacoes(hoje).filter(p => p.sendDate >= hoje && !p.jaEnviado).slice(0, 50).map(p => ({ nome: p.cliente.nome, aluno: p.cliente.aluno, telefone: p.cliente.telefone, data: p.sendDate, hora: p.time, canal: p.cfg.channel, vencimento: p.cliente.parcela.vencimento, valor: p.cliente.parcela.valor })),
+    history: S.history.slice(0, 100),
+    optouts: Object.entries(S.optouts).map(([telefone, v]) => ({ telefone, em: v.em, origem: v.origem })),
+    appToken: S.appToken, intervalMinSec: S.intervalMinSec, intervalMaxSec: S.intervalMaxSec,
+  };
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  const p = url.pathname;
+  try {
+    if (req.method === 'OPTIONS') return json(res, 200, { ok: true });
+    if (p === '/health') return json(res, 200, { ok: true, servico: 'rec-bot', meuNumero: wa.status, oficial: metaConfigurado() });
+    if (p === '/' && req.method === 'GET') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(PANEL_HTML); }
+
+    /* webhook Meta */
+    if (p === '/webhook/meta' && req.method === 'GET') {
+      if (url.searchParams.get('hub.mode') === 'subscribe' && url.searchParams.get('hub.verify_token') === S.meta.verifyToken) {
+        res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end(url.searchParams.get('hub.challenge') || '');
+      }
+      res.writeHead(403); return res.end('verify token invalido');
+    }
+    if (p === '/webhook/meta' && req.method === 'POST') {
+      const b = await bodyJSON(req);
+      for (const entry of b.entry || []) for (const ch of entry.changes || []) {
+        const v = ch.value || {};
+        for (const st of v.statuses || []) {
+          const h = S.history.find(x => x.messageId === st.id);
+          if (h) { h.resultado = 'oficial: ' + st.status; if (st.errors && st.errors[0]) h.detalhe = st.errors[0].title || ''; }
+        }
+        for (const msg of v.messages || []) {
+          const texto = ((msg.text || {}).body || '').trim().toUpperCase();
+          if (texto === 'PARAR') S.optouts[normPhone(msg.from)] = { em: nowISO(), origem: 'oficial' };
+        }
+      }
+      save(); return json(res, 200, { ok: true });
+    }
+
+    /* sync do app */
+    if (p === '/api/sync' && req.method === 'POST') {
+      if ((req.headers.authorization || '') !== 'Bearer ' + S.appToken) return json(res, 401, { erro: 'token do app invalido' });
+      const b = await bodyJSON(req);
+      if (!b || !Array.isArray(b.clientes) || !b.config) return json(res, 400, { erro: 'payload invalido' });
+      S.sync = { recebidoEm: nowISO(), config: b.config, clientes: b.clientes.map(c => ({ ...c, telefone: normPhone(c.telefone) })) };
+      save();
+      setTimeout(() => runScheduler(false).catch(e => console.error(e)), 500);
+      return json(res, 200, { ok: true, clientes: S.sync.clientes.length });
+    }
+
+    /* login admin */
+    if (p === '/api/admin/login' && req.method === 'POST') {
+      const b = await bodyJSON(req);
+      if (sha(b.senha || '') !== S.adminPassHash) return json(res, 401, { erro: 'senha incorreta' });
+      novaSessao(res); return json(res, 200, { ok: true });
+    }
+    if (p.startsWith('/api/admin/')) {
+      if (!sessaoValida(req)) return json(res, 401, { erro: 'faca login' });
+      if (p === '/api/admin/status') return json(res, 200, statusPublico());
+      if (p === '/api/admin/wa/qr') return json(res, 200, { status: wa.status, numero: wa.numero, qr: wa.qrDataUrl, erro: wa.erro });
+      if (p === '/api/admin/wa/logout' && req.method === 'POST') { await waLogout(); return json(res, 200, { ok: true }); }
+      if (p === '/api/admin/wa/start' && req.method === 'POST') { waStart().catch(() => {}); return json(res, 200, { ok: true }); }
+      if (p === '/api/admin/meta' && req.method === 'POST') {
+        const b = await bodyJSON(req);
+        S.meta.phoneNumberId = soDigitos(b.phoneNumberId);
+        if (b.token) S.meta.token = String(b.token).trim();
+        S.meta.graphVersion = String(b.graphVersion || 'v21.0').trim();
+        S.meta.mode = b.mode === 'texto' ? 'texto' : 'template';
+        S.meta.templateName = String(b.templateName || 'cobranca_mensalidade').trim();
+        S.meta.templateLang = String(b.templateLang || 'pt_BR').trim();
+        if (Array.isArray(b.templateParams) && b.templateParams.length) S.meta.templateParams = b.templateParams;
+        save(); return json(res, 200, { ok: true, configurado: metaConfigurado() });
+      }
+      if (p === '/api/admin/test' && req.method === 'POST') {
+        const b = await bodyJSON(req);
+        const tel = normPhone(b.telefone);
+        if (tel.length < 12) return json(res, 400, { erro: 'telefone invalido (DDD + numero)' });
+        const clienteTeste = { id: 'teste', nome: b.nome || 'Teste', aluno: b.aluno || 'Aluno', parcela: { numero: 1, total: 1, vencimento: agoraSP().date, valor: 100 } };
+        try {
+          const r = await enviarComReserva(b.canal || 'meu', tel, b.texto || 'Mensagem de teste do REC Bot WhatsApp ✓', clienteTeste, S.sync ? S.sync.config : { pix: '' });
+          registrarHistorico({ clienteId: 'teste', nome: clienteTeste.nome, telefone: tel, canal: r.canal, resultado: 'teste enviado', detalhe: r.erros.join(' | '), messageId: r.messageId, texto: b.texto || '' });
+          return json(res, 200, { ok: true, canal: r.canal });
+        } catch (e) {
+          registrarHistorico({ clienteId: 'teste', nome: clienteTeste.nome, telefone: tel, canal: '', resultado: 'teste falhou', detalhe: e.message, texto: b.texto || '' });
+          return json(res, 502, { erro: e.message });
+        }
+      }
+      if (p === '/api/admin/pause' && req.method === 'POST') { const b = await bodyJSON(req); S.paused = !!b.paused; save(); return json(res, 200, { ok: true, paused: S.paused }); }
+      if (p === '/api/admin/settings' && req.method === 'POST') {
+        const b = await bodyJSON(req);
+        S.intervalMinSec = Math.max(0, Math.min(600, +b.intervalMinSec || 20));
+        S.intervalMaxSec = Math.max(S.intervalMinSec, Math.min(900, +b.intervalMaxSec || 40));
+        save(); return json(res, 200, { ok: true });
+      }
+      if (p === '/api/admin/token/regenerate' && req.method === 'POST') { S.appToken = rand(24); save(); return json(res, 200, { ok: true, appToken: S.appToken }); }
+      if (p === '/api/admin/password' && req.method === 'POST') {
+        const b = await bodyJSON(req);
+        if (!b.novaSenha || String(b.novaSenha).length < 6) return json(res, 400, { erro: 'senha com pelo menos 6 caracteres' });
+        S.adminPassHash = sha(b.novaSenha); save(); return json(res, 200, { ok: true });
+      }
+      if (p === '/api/admin/optout/remove' && req.method === 'POST') { const b = await bodyJSON(req); delete S.optouts[normPhone(b.telefone)]; save(); return json(res, 200, { ok: true }); }
+      if (p === '/api/admin/run-now' && req.method === 'POST') { const r = await runScheduler(true); return json(res, 200, { ok: true, ...r }); }
+      return json(res, 404, { erro: 'rota nao encontrada' });
+    }
+    res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('nao encontrado');
+  } catch (e) { console.error(e); json(res, 500, { erro: e.message }); }
+});
+
+const PANEL_HTML = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>REC Bot WhatsApp</title><style>
+body{font-family:system-ui,sans-serif;background:#eef3f1;color:#14201c;margin:0;padding:16px}
+.wrap{max-width:860px;margin:0 auto}h1{font-size:22px}.card{background:#fff;border:1px solid #d8e2dd;border-radius:16px;padding:16px;margin:12px 0}
+label{display:block;font-size:13px;color:#5b6b64;margin:12px 0 5px}input,select,textarea{width:100%;box-sizing:border-box;border:1px solid #d8e2dd;border-radius:12px;padding:12px;font-size:16px;background:#f7faf8}
+button{background:#1f6f5c;color:#fff;border:0;border-radius:12px;padding:12px 18px;font-weight:700;margin-top:12px;cursor:pointer}
+button.alt{background:#fff;color:#14201c;border:1px solid #d8e2dd}button.danger{background:#fbe3e0;color:#c0392b}
+.pill{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700;background:#fdf0d5;color:#a86a00}
+.pill.ok{background:#e0f3e9;color:#1f8f5f}.pill.bad{background:#fbe3e0;color:#c0392b}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:7px 6px;border-top:1px solid #e4ece8;vertical-align:top}
+.hint{font-size:13px;color:#5b6b64}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:560px){.two{grid-template-columns:1fr}}
+code{background:#eef3f1;padding:2px 6px;border-radius:6px;word-break:break-all}img.qr{width:260px;max-width:80vw;display:block;margin:12px auto}
+</style></head><body><div class="wrap">
+<h1>🤖 REC Bot WhatsApp</h1>
+<div class="card" id="loginCard"><h3>Entrar</h3><label>Senha de admin (apareceu no fim da instalação)</label>
+<input id="senha" type="password"><button onclick="login()">Entrar</button><div class="hint" id="loginErro"></div></div>
+<div id="painel" style="display:none">
+<div class="card"><h3>Status</h3><div id="status"></div>
+<button class="alt" onclick="carregar()">🔄 Atualizar</button>
+<button class="alt" id="btnPause" onclick="pausar()">Pausar envios</button>
+<button class="alt" onclick="runNow()">Verificar envios agora</button>
+<div class="hint">⚠ Este painel está em HTTP: a senha trafega sem cadeado. Depois de testar, coloque um domínio com HTTPS (ex.: Cloudflare Tunnel) na frente da porta 8898.</div></div>
+
+<div class="card"><h3>📱 Meu número (QR Code)</h3><div id="waStatus"></div><div id="qrBox"></div>
+<div class="hint">No celular: WhatsApp → Aparelhos conectados → Conectar um aparelho → leia o QR. O número fica conectado aqui; se desconectar no celular, leia o QR de novo.</div>
+<button class="danger" onclick="waLogout()">Desconectar / limpar sessão</button></div>
+
+<div class="card"><h3>✅ WhatsApp oficial (Meta)</h3>
+<label>Phone Number ID</label><input id="metaPhoneId" inputmode="numeric">
+<label>Token de acesso <span id="metaTokenAtual"></span> (vazio mantém o atual)</label><input id="metaToken" type="password" autocomplete="off">
+<div class="two"><div><label>Versão da Graph API</label><input id="metaVer"></div>
+<div><label>Modo de envio</label><select id="metaMode"><option value="template">Template aprovado (cobrança)</option><option value="texto">Texto livre (janela de 24h)</option></select></div></div>
+<div class="two"><div><label>Nome do template</label><input id="metaTpl"></div>
+<div><label>Idioma do template</label><input id="metaLang"></div></div>
+<label>Parâmetros do template, nesta ordem (separados por vírgula)</label><input id="metaParams">
+<div class="hint">Template sugerido <code>cobranca_mensalidade</code> (pt_BR, categoria Utilidade):<br>
+"Olá, {{1}}! Passando para lembrar da mensalidade de {{2}}: {{3}}, com vencimento em {{4}}. Qualquer dúvida, estou à disposição. Obrigado!"<br>
+Webhook para cadastrar na Meta: <code id="webhookUrl"></code> · Verify token: <code id="verifyToken"></code></div>
+<button onclick="salvarMeta()">Salvar oficial</button></div>
+
+<div class="card"><h3>✉️ Enviar teste</h3>
+<div class="two"><div><label>Telefone com DDD</label><input id="testeTel" type="tel" placeholder="15 99999-9999"></div>
+<div><label>Canal</label><select id="testeCanal"><option value="meu">Meu número</option><option value="oficial">Oficial</option><option value="meu_oficial">Meu número, oficial de reserva</option><option value="oficial_meu">Oficial, meu número de reserva</option></select></div></div>
+<label>Texto (no oficial em modo template, vão os parâmetros de exemplo)</label><textarea id="testeTexto" rows="3">Mensagem de teste do REC Bot WhatsApp ✓</textarea>
+<button onclick="teste()">Enviar teste</button><div class="hint" id="testeRes"></div></div>
+
+<div class="card"><h3>🔗 Ligar o aplicativo</h3>
+<div class="hint">No app REC Control Cliente → aba <b>Bot</b>, cole:</div>
+<label>Endereço do servidor</label><input id="appUrl" readonly>
+<label>Token do app</label><input id="appToken" readonly>
+<button class="alt" onclick="novoToken()">Gerar novo token (o antigo para de funcionar)</button>
+<div class="two"><div><label>Intervalo mínimo entre envios (s)</label><input id="intMin" type="number"></div>
+<div><label>Intervalo máximo (s)</label><input id="intMax" type="number"></div></div>
+<button class="alt" onclick="salvarSettings()">Salvar intervalos</button></div>
+
+<div class="card"><h3>🗓️ Próximas mensagens programadas</h3><div id="proximas"></div></div>
+<div class="card"><h3>👥 Clientes sincronizados</h3><div id="clientes"></div></div>
+<div class="card"><h3>🚫 Pediram para parar (PARAR)</h3><div id="optouts"></div></div>
+<div class="card"><h3>🧾 Histórico de envios</h3><div id="historico"></div></div>
+<div class="card"><h3>🔑 Trocar senha do painel</h3><label>Nova senha</label><input id="novaSenha" type="password">
+<button class="alt" onclick="trocarSenha()">Trocar senha</button></div>
+</div></div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(p,m,b){const r=await fetch(p,{method:m||'GET',headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.erro||r.status);return j}
+async function login(){try{await api('/api/admin/login','POST',{senha:$('senha').value});$('loginCard').style.display='none';$('painel').style.display='block';carregar()}catch(e){$('loginErro').textContent=e.message}}
+let ST=null;
+async function carregar(){
+  try{ST=await api('/api/admin/status')}catch(e){return}
+  $('loginCard').style.display='none';$('painel').style.display='block';
+  const wa=ST.meuNumero,of=ST.oficial;
+  $('status').innerHTML=
+   '<p>Meu número: <span class="pill '+(wa.status==='conectado'?'ok':wa.status==='aguardando_qr'?'':'bad')+'">'+esc(wa.status)+'</span> '+esc(wa.numero||'')+'</p>'+
+   '<p>Oficial: <span class="pill '+(of.configurado?'ok':'bad')+'">'+(of.configurado?'configurado':'não configurado')+'</span></p>'+
+   '<p>App sincronizado: '+(ST.sync?esc(new Date(ST.sync.recebidoEm).toLocaleString('pt-BR'))+' · '+ST.sync.clientes+' cliente(s) · envio automático '+(ST.sync.config&&ST.sync.config.enabled?'ATIVADO':'desativado'):'<b>nunca</b> — abra o app, aba Bot, cole endereço/token e sincronize')+'</p>'+
+   (ST.paused?'<p><span class="pill bad">ENVIOS PAUSADOS</span></p>':'');
+  $('btnPause').textContent=ST.paused?'Retomar envios':'Pausar envios';
+  $('waStatus').innerHTML=wa.status==='conectado'?('✅ Conectado no número <b>'+esc(wa.numero)+'</b>'):'Status: '+esc(wa.status)+(wa.erro?' · '+esc(wa.erro):'');
+  $('metaPhoneId').value=of.phoneNumberId||'';$('metaTokenAtual').textContent=of.tokenFinal?('(atual termina em '+of.tokenFinal+')'):'';
+  $('metaVer').value=of.graphVersion;$('metaMode').value=of.mode;$('metaTpl').value=of.templateName;$('metaLang').value=of.templateLang;
+  $('metaParams').value=(of.templateParams||[]).join(',');
+  $('webhookUrl').textContent=location.origin+'/webhook/meta';$('verifyToken').textContent=of.verifyToken;
+  $('appUrl').value=location.origin;$('appToken').value=ST.appToken;
+  $('intMin').value=ST.intervalMinSec;$('intMax').value=ST.intervalMaxSec;
+  $('proximas').innerHTML=ST.proximas.length?'<table><tr><th>Quando</th><th>Cliente</th><th>Canal</th><th>Parcela</th></tr>'+ST.proximas.map(p=>'<tr><td>'+esc(p.data.split('-').reverse().join('/'))+' '+esc(p.hora)+'</td><td>'+esc(p.nome)+(p.aluno?' ('+esc(p.aluno)+')':'')+'<br><small>'+esc(p.telefone)+'</small></td><td>'+esc(p.canal)+'</td><td>vence '+esc(p.vencimento.split('-').reverse().join('/'))+' · R$ '+Number(p.valor).toFixed(2).replace('.',',')+'</td></tr>').join('')+'</table>':'<div class="hint">Nenhuma programada. Confira: envio ativado no app, clientes com WhatsApp e parcela em aberto, e sincronização feita.</div>';
+  $('clientes').innerHTML=ST.clientes.length?'<table><tr><th>Cliente</th><th>WhatsApp</th><th>Situação</th><th>Próxima parcela</th></tr>'+ST.clientes.map(c=>'<tr><td>'+esc(c.nome)+(c.aluno?' ('+esc(c.aluno)+')':'')+'</td><td>'+(c.telefone?esc(c.telefone):'<b>sem número</b>')+'</td><td>'+esc(c.situacao)+'</td><td>'+(c.parcela?esc(c.parcela.vencimento.split('-').reverse().join('/'))+' · R$ '+Number(c.parcela.valor).toFixed(2).replace('.',','):'—')+'</td></tr>').join('')+'</table>':'<div class="hint">Nenhum cliente sincronizado ainda.</div>';
+  $('optouts').innerHTML=ST.optouts.length?ST.optouts.map(o=>'<p>'+esc(o.telefone)+' · '+esc(new Date(o.em).toLocaleString('pt-BR'))+' ('+esc(o.origem)+') <button class="alt" onclick="reativar(\\''+esc(o.telefone)+'\\')">Voltar a receber</button></p>').join(''):'<div class="hint">Ninguém pediu para parar.</div>';
+  $('historico').innerHTML=ST.history.length?'<table><tr><th>Quando</th><th>Cliente</th><th>Canal</th><th>Resultado</th></tr>'+ST.history.map(h=>'<tr><td>'+esc(new Date(h.em).toLocaleString('pt-BR'))+'</td><td>'+esc(h.nome)+'<br><small>'+esc(h.telefone)+'</small></td><td>'+esc(h.canal||'—')+'</td><td>'+esc(h.resultado)+(h.detalhe?'<br><small>'+esc(h.detalhe)+'</small>':'')+'</td></tr>').join('')+'</table>':'<div class="hint">Nenhum envio ainda.</div>';
+  qr();
+}
+async function qr(){try{const q=await api('/api/admin/wa/qr');$('qrBox').innerHTML=q.qr?'<img class="qr" src="'+q.qr+'" alt="QR Code do WhatsApp"><div class="hint" style="text-align:center">Leia com o WhatsApp do seu celular. O QR muda a cada poucos segundos; esta tela atualiza sozinha.</div>':''}catch(e){}}
+setInterval(()=>{if(ST&&ST.meuNumero.status!=='conectado')carregar()},8000);
+async function waLogout(){if(!confirm('Desconectar o meu número e apagar a sessão?'))return;await api('/api/admin/wa/logout','POST',{});setTimeout(carregar,2000)}
+async function salvarMeta(){await api('/api/admin/meta','POST',{phoneNumberId:$('metaPhoneId').value,token:$('metaToken').value,graphVersion:$('metaVer').value,mode:$('metaMode').value,templateName:$('metaTpl').value,templateLang:$('metaLang').value,templateParams:$('metaParams').value.split(',').map(s=>s.trim()).filter(Boolean)});$('metaToken').value='';alert('Oficial salvo ✓');carregar()}
+async function teste(){$('testeRes').textContent='Enviando…';try{const r=await api('/api/admin/test','POST',{telefone:$('testeTel').value,canal:$('testeCanal').value,texto:$('testeTexto').value});$('testeRes').textContent='✓ Enviado pelo canal: '+r.canal}catch(e){$('testeRes').textContent='⚠ '+e.message}carregar()}
+async function pausar(){await api('/api/admin/pause','POST',{paused:!(ST&&ST.paused)});carregar()}
+async function runNow(){const r=await api('/api/admin/run-now','POST',{});alert('Verificação feita: '+r.enviados+' enviado(s), '+r.verificados+' devido(s)'+(r.erros.length?'\\nErros: '+r.erros.join('; '):''));carregar()}
+async function novoToken(){if(!confirm('Gerar novo token? O app para de sincronizar até colar o novo.'))return;await api('/api/admin/token/regenerate','POST',{});carregar()}
+async function salvarSettings(){await api('/api/admin/settings','POST',{intervalMinSec:+$('intMin').value,intervalMaxSec:+$('intMax').value});alert('Intervalos salvos ✓')}
+async function trocarSenha(){await api('/api/admin/password','POST',{novaSenha:$('novaSenha').value});alert('Senha trocada ✓')}
+async function reativar(tel){await api('/api/admin/optout/remove','POST',{telefone:tel});carregar()}
+carregar();
+</script></body></html>`;
+
+if (require.main === module) {
+  server.listen(PORT, () => {
+    console.log(`REC Bot ouvindo na porta ${PORT} (dados em ${DATA_DIR}${MOCK ? ', MODO MOCK' : ''})`);
+    waStart().catch(e => console.error(e));
+    setInterval(() => runScheduler(false).catch(e => console.error(e)), +(process.env.TICK_MS || 30000));
+    setTimeout(() => runScheduler(false).catch(() => {}), 5000);
+  });
+}
+module.exports = { server, runScheduler, programacoes, renderText, buildTemplatePayload, normPhone, dataEnvio, agoraSP, _state: () => S, _wa: wa };

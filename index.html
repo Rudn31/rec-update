@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<script>window.__skip=0;var APPVER=18;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);if(_o.v>APPVER&&_o.h){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}}}catch(e){}</script>
+<script>window.__skip=0;var APPVER=19;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);if(_o.v>APPVER&&_o.h){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}}}catch(e){}</script>
 
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6f5c">
@@ -97,7 +97,23 @@ label{display:block;font-size:13px;color:var(--mute);margin:12px 0 5px}
 .tabs{display:flex;gap:8px;margin-top:12px}
 .tabs button{flex:1;border:0;border-radius:12px;padding:9px 2px;font-size:13px;white-space:nowrap;font-weight:700;background:rgba(255,255,255,.16);color:inherit}
 .tabs button.on{background:#fff;color:var(--brand)}
-#van,#fp{display:none}
+#van,#fp,#bot{display:none}
+.botmode #bot{display:block}
+.botmode #list,.botmode .tools,.botmode #alerts,.botmode .month,.botmode .sum,.botmode .bar,.botmode .fab{display:none!important}
+.tabs button{font-size:12px;padding:9px 1px}
+.botcard{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin:12px 16px}
+.botcard h3{margin:0 0 4px;font-size:16px}
+.botcard .btn{width:100%;margin-top:12px}
+.botcard textarea.in{min-height:96px;resize:vertical;font-family:inherit}
+select.in{appearance:auto}
+.chk{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--ink);margin:12px 0 4px}
+.chk input{width:22px;height:22px}
+.bcli{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding:10px 0}
+.bcli:first-of-type{border-top:0}
+.bcli .info2{flex:1;min-width:0}
+.bcli b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bcli small{color:var(--mute);display:block}
+.bcli button{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px 10px;font-size:13px;white-space:nowrap}
 .paymode #fp{display:block}
 .paymode #list,.paymode .tools,.paymode #alerts{display:none!important}
 .fcard{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 16px 0}
@@ -120,7 +136,7 @@ label{display:block;font-size:13px;color:var(--mute);margin:12px 0 5px}
 <div class="app">
 <header>
   <div class="top"><h1>💰 REC Control Cliente</h1><div id="today" style="font-size:13px;font-weight:600;white-space:nowrap;opacity:.95;text-align:right"></div></div>
-  <div class="tabs"><button id="tab-m" class="on">👩‍🏫 Mensalidades</button><button id="tab-v">🚐 Van</button><button id="tab-f">💸 Falta pagar</button></div>
+  <div class="tabs"><button id="tab-m" class="on">👩‍🏫 Mensalidades</button><button id="tab-v">🚐 Van</button><button id="tab-f">💸 Falta pagar</button><button id="tab-b">🤖 Bot</button></div>
   <div class="month"><button id="prev" aria-label="Mês anterior">‹</button><strong id="mlabel"></strong><button id="next" aria-label="Próximo mês">›</button></div>
   <div class="sum"><div><small>Recebido no mês</small><b id="got">R$ 0,00</b></div><div><small>A receber no mês</small><b id="left">R$ 0,00</b></div></div>
   <div class="bar"><i id="prog" style="width:0"></i></div>
@@ -136,6 +152,63 @@ label{display:block;font-size:13px;color:var(--mute);margin:12px 0 5px}
   <div class="vtot" id="fsub"></div>
   <div class="chips" id="fchips" style="padding:0 16px"></div>
   <ul id="flist"></ul>
+</div>
+
+<div id="bot">
+  <div class="botcard">
+    <h3>🤖 Bot WhatsApp</h3>
+    <div class="hint">Envia a cobrança sozinho no dia programado, pelo seu número ou pelo WhatsApp oficial. O servidor do bot fica na sua VPS; aqui você liga o app nele e programa as mensagens.</div>
+    <label for="botUrl">Endereço do servidor do bot</label>
+    <input class="in" id="botUrl" placeholder="http://SEU-IP:8898" autocomplete="off" autocapitalize="none">
+    <label for="botToken">Token do app (aparece no fim da instalação do bot)</label>
+    <input class="in" id="botToken" placeholder="Cole o token aqui" autocomplete="off" autocapitalize="none">
+    <button class="btn alt" id="botSaveConn">Salvar endereço e token</button>
+    <button class="btn" id="botSync">🔄 Sincronizar agora</button>
+    <div class="hint" id="botSyncStatus">Ainda não sincronizou.</div>
+  </div>
+  <div class="botcard">
+    <h3>Programação para todos</h3>
+    <div class="hint">Vale para todos os clientes com WhatsApp cadastrado. Quem tiver programação individual usa a dele.</div>
+    <label class="chk"><input type="checkbox" id="botEnabled"> Ativar envio automático</label>
+    <label for="botChannel">Enviar por</label>
+    <select class="in" id="botChannel">
+      <option value="meu">Meu número (QR Code)</option>
+      <option value="oficial">WhatsApp oficial (Meta)</option>
+      <option value="meu_oficial">Meu número, oficial de reserva</option>
+      <option value="oficial_meu">Oficial, meu número de reserva</option>
+    </select>
+    <label for="botRuleType">Quando enviar</label>
+    <select class="in" id="botRuleType">
+      <option value="antes">Dias antes do vencimento</option>
+      <option value="nodia">No dia do vencimento</option>
+      <option value="depois">Dias depois do vencimento</option>
+      <option value="fixo">Dia fixo do mês do vencimento</option>
+    </select>
+    <div class="two">
+      <div><label for="botRuleDays">Quantos dias</label><input class="in" id="botRuleDays" type="number" inputmode="numeric" min="0" max="30"></div>
+      <div><label for="botFixedDay">Dia fixo (1 a 31)</label><input class="in" id="botFixedDay" type="number" inputmode="numeric" min="1" max="31"></div>
+    </div>
+    <div class="two">
+      <div><label for="botTime">Horário</label><input class="in" id="botTime" type="time"></div>
+      <div><label for="botAudience">Enviar para</label>
+      <select class="in" id="botAudience">
+        <option value="aberto">Todos com parcela em aberto</option>
+        <option value="pendentes">Só pendentes (ainda não venceu)</option>
+        <option value="atrasados">Só atrasados (já venceu)</option>
+      </select></div>
+    </div>
+    <label for="botPix">Chave Pix (opcional, entra no lugar de {pix})</label>
+    <input class="in" id="botPix" placeholder="Sua chave Pix" autocomplete="off">
+    <label for="botText">Texto da mensagem</label>
+    <textarea class="in" id="botText"></textarea>
+    <div class="hint">Variáveis: {nome} {aluno} {valor} {vencimento} {parcela} {pix}. Quem já pagou a parcela não recebe.</div>
+    <button class="btn" id="botSaveCfg">Salvar programação de todos</button>
+  </div>
+  <div class="botcard">
+    <h3>Programação individual</h3>
+    <div class="hint">Toque em Editar para deixar um cliente sem mensagem ou com regra, horário, canal e texto só dele.</div>
+    <div id="botClients" style="margin-top:8px"></div>
+  </div>
 </div>
 <div id="van">
   <div class="vnav" id="vnav"><button id="vprev" aria-label="Mês anterior">‹</button><strong id="vlabel"></strong><button id="vnext" aria-label="Próximo mês">›</button></div>
@@ -155,6 +228,36 @@ label{display:block;font-size:13px;color:var(--mute);margin:12px 0 5px}
     <h2 id="stitle">Nova mãe</h2>
     <label for="fname">Mãe</label><input class="in" id="fname" placeholder="Nome da mãe" autocomplete="off">
     <label for="fkid">Aluno(a) (opcional)</label><input class="in" id="fkid" placeholder="Nome do filho(a)" autocomplete="off">
+    <label for="fphone">WhatsApp com DDD (para o bot enviar a cobrança)</label><input class="in" id="fphone" type="tel" inputmode="tel" placeholder="Ex.: 15 99999-9999" autocomplete="off">
+    <label for="fbotmode">Mensagem do bot para este cliente</label>
+    <select class="in" id="fbotmode">
+      <option value="padrao">Usar a programação de todos</option>
+      <option value="off">Não enviar para este cliente</option>
+      <option value="custom">Programação só dele(a)</option>
+    </select>
+    <div id="fbotcustom" style="display:none">
+      <label for="fbotchannel">Enviar por</label>
+      <select class="in" id="fbotchannel">
+        <option value="meu">Meu número (QR Code)</option>
+        <option value="oficial">WhatsApp oficial (Meta)</option>
+        <option value="meu_oficial">Meu número, oficial de reserva</option>
+        <option value="oficial_meu">Oficial, meu número de reserva</option>
+      </select>
+      <label for="fbotrule">Quando enviar</label>
+      <select class="in" id="fbotrule">
+        <option value="antes">Dias antes do vencimento</option>
+        <option value="nodia">No dia do vencimento</option>
+        <option value="depois">Dias depois do vencimento</option>
+        <option value="fixo">Dia fixo do mês do vencimento</option>
+      </select>
+      <div class="two">
+        <div><label for="fbotdays">Quantos dias</label><input class="in" id="fbotdays" type="number" inputmode="numeric" min="0" max="30"></div>
+        <div><label for="fbotfixed">Dia fixo (1 a 31)</label><input class="in" id="fbotfixed" type="number" inputmode="numeric" min="1" max="31"></div>
+      </div>
+      <label for="fbottime">Horário</label><input class="in" id="fbottime" type="time">
+      <label for="fbottext">Texto só dele(a) — vazio usa o texto de todos</label>
+      <textarea class="in" id="fbottext" rows="4" style="font-family:inherit" placeholder="Olá, {nome}..."></textarea>
+    </div>
     <label for="fval">Valor da mensalidade (R$) — repete em cada parcela</label><input class="in" id="fval" inputmode="decimal" placeholder="0,00">
     <div class="two"><div><label for="fdue">Dia do vencimento</label><input class="in" id="fdue" type="number" inputmode="numeric" min="1" max="31" placeholder="10"></div>
     <div><label for="fn">Parcelas</label><input class="in" id="fn" type="number" inputmode="numeric" min="1" max="12" placeholder="1"></div></div>
@@ -234,7 +337,10 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"
 const now=new Date();
 const mkey=(y,m)=>y+"-"+String(m+1).padStart(2,"0");
 let cur={y:now.getFullYear(),m:now.getMonth()};
-let S={mothers:[],pay:{},van:{fuel:[],docs:[],maint:[]}};
+const BOT_TEXT_PADRAO="Olá, {nome}! Passando para lembrar da mensalidade de {aluno}: {valor}, com vencimento em {vencimento} (parcela {parcela}). Qualquer dúvida, estou à disposição. Obrigado!";
+const botCfgPadrao=()=>({enabled:false,channel:"meu",ruleType:"antes",ruleDays:2,fixedDay:10,time:"09:00",audience:"aberto",text:BOT_TEXT_PADRAO,pix:""});
+const botCliPadrao=()=>({mode:"padrao",channel:"meu",ruleType:"antes",ruleDays:2,fixedDay:10,time:"09:00",text:""});
+let S={mothers:[],pay:{},van:{fuel:[],docs:[],maint:[]},bot:botCfgPadrao()};
 let filter="todos",query="",editing=null,fM="",fP=[];
 let prevV=0,ref=null,saveT=null,pendDel=null,pendT=null;
 
@@ -251,6 +357,7 @@ function flush(){
 }
 function persist(){
   touched=true;
+  try{if(window.__botAutoSync)window.__botAutoSync()}catch(e){}
   try{localStorage.setItem("mensalidades_v1",JSON.stringify(S))}catch(e){}
   if(ref){pending=true;clearTimeout(saveT);saveT=setTimeout(flush,200)}
 }
@@ -266,7 +373,7 @@ async function initCloud(){
     const snap=await r.get();
     const v=snap&&(typeof snap.data==="function"?snap.data():snap);
     ref=r;
-    if(!touched&&v&&Array.isArray(v.mothers)&&(v.mothers.length||!S.mothers.length)){const old=v.mothers.some(m=>!Array.isArray(m.plan));S=migrate(JSON.parse(JSON.stringify({mothers:v.mothers,pay:v.pay||{},van:v.van})));render();renderVan();setNote("✓ Dados da sua conta carregados");if(old)persist()}
+    if(!touched&&v&&Array.isArray(v.mothers)&&(v.mothers.length||!S.mothers.length)){const old=v.mothers.some(m=>!Array.isArray(m.plan));S=migrate(JSON.parse(JSON.stringify({mothers:v.mothers,pay:v.pay||{},van:v.van,bot:v.bot})));render();renderVan();renderBot();setNote("✓ Dados da sua conta carregados");if(old)persist()}
     else if(S.mothers.length){pending=true;flush()}
     else setNote("✓ Conta conectada")
   }catch(e){ref=null;setNote("⚠ Sem conexão com a conta. Dados só neste aparelho.")}
@@ -277,6 +384,9 @@ const key=()=>mkey(cur.y,cur.m);
 const pad=n=>String(n).padStart(2,"0");
 const ymd=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
 const fmtD=s=>s?s.slice(8,10)+"/"+s.slice(5,7):"";
+const soDigitos=s=>String(s||"").replace(/\D/g,"");
+const normPhone=s=>{let d=soDigitos(s);if(d.startsWith("00"))d=d.slice(2);if(d.length===10||d.length===11)d="55"+d;return d};
+const fmtPhone=s=>{const d=normPhone(s);if(d.length===13)return "("+d.slice(2,4)+") "+d.slice(4,9)+"-"+d.slice(9);if(d.length===12)return "("+d.slice(2,4)+") "+d.slice(4,8)+"-"+d.slice(8);return s};
 function genParcels(mo,y,m,vals){
   const n=Math.max(1,mo.n||1),v=mo.value||0;
   return Array.from({length:n},(_,i)=>{
@@ -286,6 +396,8 @@ function genParcels(mo,y,m,vals){
 /* converte dados antigos (parcelas por mês) para um parcelamento único por aluno */
 function migrate(st){
   st.pay=st.pay||{};
+  st.bot=Object.assign(botCfgPadrao(),st.bot||{});
+  (st.mothers||[]).forEach(mo=>{if(typeof mo.phone!=="string")mo.phone=mo.phone?String(mo.phone):"";mo.bot=Object.assign(botCliPadrao(),mo.bot||{})});
   st.van=st.van||{};["fuel","docs","maint"].forEach(k=>{if(!Array.isArray(st.van[k]))st.van[k]=[]});
   const keys=Object.keys(st.pay).sort();
   st.mothers.forEach(mo=>{
@@ -366,7 +478,7 @@ function render(){
     const st=status(mo),pl=plan(mo),n=pl.length,i=idxNext(mo),x=i>=0?pl[i]:pl[n-1];
     const okm=n>1&&i>=0&&monthState(mo)==="pago"&&x.d>monthEnd()&&x.a<=0.004;const lbl=i<0?"✓ Quitado":(okm?"✓ OK":(x.a>0.004?"Parcial":(st==="atrasado"?"Atrasado":"Pendente")));
     const od=overdue(mo),anyPaid=pl.some(y=>y.a>0.004),lj=pl.reduce((r,y,k)=>y.a>0.004?k:r,-1);
-    return `<li><button class="info" data-h="${mo.id}"><span class="name">${esc(mo.name)}</span>${mo.kid?`<span class="meta">Aluno(a): ${esc(mo.kid)}</span>`:""}<span class="val">${brl.format(x.v)}${n>1?` <small style="font-weight:400;color:var(--mute)">· parcela ${i<0?n:i+1}/${n}</small>`:""}</span>${i>=0?`<span class="meta">Venc. ${fmtD(x.d)}</span>`:""}${i>=0?`<span class="meta" style="color:${st==="atrasado"?"var(--late)":"var(--wait)"};font-weight:600">Falta ${brl.format(x.v-x.a)}${x.d<today()?` · venceu há ${daysLate(x.d)} dia${daysLate(x.d)!==1?"s":""}`:""}${od.length>1?` · ${od.length} vencidas`:""}</span>`:""}${lj>=0?`<span class="meta">Último pagamento: ${esc(pl[lj].m||"forma não informada")} · parcela ${lj+1}${pl[lj].p?" · "+fmtFull(pl[lj].p):""}</span>`:""}${okMes(mo)}<span class="meta" style="color:var(--brand);font-weight:600">🕘 Ver histórico ›</span></button><div class="side"><button class="st ${okm?"pago":st}" data-t="${mo.id}">${lbl}</button>${i>=0?`<button class="paybtn" data-f="${mo.id}">✓ Pago integral</button>`:""}<div class="acts"><button data-e="${mo.id}" aria-label="Editar">✏️ Editar</button>${anyPaid?`<button data-u="${mo.id}" aria-label="Desfazer último pagamento" title="Desfazer último pagamento">↩</button>`:""}<button class="x ${pendDel===mo.id?"sure":""}" data-x="${mo.id}" aria-label="Excluir">${pendDel===mo.id?"Confirmar?":"🗑️"}</button></div></div></li>`;
+    return `<li><button class="info" data-h="${mo.id}"><span class="name">${esc(mo.name)}</span>${mo.kid?`<span class="meta">Aluno(a): ${esc(mo.kid)}</span>`:""}${mo.phone?`<span class="meta">📱 ${esc(fmtPhone(mo.phone))}</span>`:""}<span class="val">${brl.format(x.v)}${n>1?` <small style="font-weight:400;color:var(--mute)">· parcela ${i<0?n:i+1}/${n}</small>`:""}</span>${i>=0?`<span class="meta">Venc. ${fmtD(x.d)}</span>`:""}${i>=0?`<span class="meta" style="color:${st==="atrasado"?"var(--late)":"var(--wait)"};font-weight:600">Falta ${brl.format(x.v-x.a)}${x.d<today()?` · venceu há ${daysLate(x.d)} dia${daysLate(x.d)!==1?"s":""}`:""}${od.length>1?` · ${od.length} vencidas`:""}</span>`:""}${lj>=0?`<span class="meta">Último pagamento: ${esc(pl[lj].m||"forma não informada")} · parcela ${lj+1}${pl[lj].p?" · "+fmtFull(pl[lj].p):""}</span>`:""}${okMes(mo)}<span class="meta" style="color:var(--brand);font-weight:600">🕘 Ver histórico ›</span></button><div class="side"><button class="st ${okm?"pago":st}" data-t="${mo.id}">${lbl}</button>${i>=0?`<button class="paybtn" data-f="${mo.id}">✓ Pago integral</button>`:""}<div class="acts"><button data-e="${mo.id}" aria-label="Editar">✏️ Editar</button>${anyPaid?`<button data-u="${mo.id}" aria-label="Desfazer último pagamento" title="Desfazer último pagamento">↩</button>`:""}<button class="x ${pendDel===mo.id?"sure":""}" data-x="${mo.id}" aria-label="Excluir">${pendDel===mo.id?"Confirmar?":"🗑️"}</button></div></div></li>`;
   }).join("");
 }
 
@@ -400,6 +512,11 @@ function openForm(id){
   const mo=id&&S.mothers.find(x=>x.id===id);
   $("stitle").textContent=mo?"Editar":"Nova mãe";
   $("fname").value=mo?mo.name:"";$("fkid").value=mo?(mo.kid||""):"";
+  $("fphone").value=mo?(mo.phone||""):"";
+  const bc=Object.assign(botCliPadrao(),mo?mo.bot:{});
+  $("fbotmode").value=bc.mode;$("fbotchannel").value=bc.channel;$("fbotrule").value=bc.ruleType;
+  $("fbotdays").value=bc.ruleDays;$("fbotfixed").value=bc.fixedDay;$("fbottime").value=bc.time||"09:00";
+  $("fbottext").value=bc.text||"";$("fbotcustom").style.display=bc.mode==="custom"?"block":"none";
   $("fval").value=mo?String(mo.value).replace(".",","):"";
   prevV=mo?mo.value:0;$("fdue").value=mo?(mo.due||10):10;$("fn").value=mo?nOf(mo):1;
   fM=mo?(mo.method||""):"";
@@ -420,13 +537,19 @@ function saveForm2(){
   const n=clampInt($("fn").value,1,12,1),due=clampInt($("fdue").value,1,31,10);
   if(fP.length!==n)regen();
   if(fP.some(x=>!x.d)){ferr("Preencha as datas de vencimento");return}
+  const phoneRaw=$("fphone").value.trim(),phoneDig=soDigitos(phoneRaw);
+  if(phoneRaw&&(phoneDig.length<10||phoneDig.length>13)){ferr("WhatsApp inválido: informe DDD + número");return}
+  const botCli={mode:$("fbotmode").value,channel:$("fbotchannel").value,ruleType:$("fbotrule").value,
+    ruleDays:clampInt($("fbotdays").value,0,30,2),fixedDay:clampInt($("fbotfixed").value,1,31,10),
+    time:$("fbottime").value||"09:00",text:$("fbottext").value.trim()};
   let mo=editing&&S.mothers.find(x=>x.id===editing);
-  if(mo){mo.name=name;mo.kid=$("fkid").value.trim();mo.value=value;mo.method=fM;mo.due=due;mo.n=n}
-  else{mo={id:"m"+Date.now().toString(36)+Math.random().toString(36).slice(2,5),name,kid:$("fkid").value.trim(),value,method:fM,due,n};S.mothers.push(mo)}
+  if(mo){mo.name=name;mo.kid=$("fkid").value.trim();mo.phone=phoneRaw;mo.bot=botCli;mo.value=value;mo.method=fM;mo.due=due;mo.n=n}
+  else{mo={id:"m"+Date.now().toString(36)+Math.random().toString(36).slice(2,5),name,kid:$("fkid").value.trim(),phone:phoneRaw,bot:botCli,value,method:fM,due,n};S.mothers.push(mo)}
   setParcels(mo.id,fP,fM);
   closeForm();render();toast("Salvo ✓");
 }
 $("fdue").oninput=regen;$("fn").oninput=regen;
+$("fbotmode").onchange=()=>{$("fbotcustom").style.display=$("fbotmode").value==="custom"?"block":"none"};
 $("fval").oninput=()=>{const v=parseMoney($("fval").value);fP.forEach(x=>{if(Math.abs(x.v-prevV)<0.005)x.v=v});prevV=v;renderPar()};
 $("fpar").onchange=e=>{const t=e.target;if(t.dataset.i!=null)fP[+t.dataset.i].d=t.value;else if(t.dataset.v!=null){fP[+t.dataset.v].v=parseMoney(t.value);renderPar()}};
 
@@ -554,9 +677,10 @@ const inMonth=(d,y,m)=>!!d&&d.slice(0,7)===mkey(y,m);
 const vSum=(k)=>S.van[k].filter(x=>inMonth(x.d,vm.y,vm.m)).reduce((a,x)=>a+(+x.v||0),0);
 const daysTo=d=>Math.round((new Date(d+"T12:00:00")-new Date(today()+"T12:00:00"))/864e5);
 let payMode=false,fF="falta";
-function setTab(t){vanMode=t==="v";payMode=t==="f";document.body.classList.toggle("vanmode",vanMode);document.body.classList.toggle("paymode",payMode);
-  $("tab-v").classList.toggle("on",vanMode);$("tab-f").classList.toggle("on",payMode);$("tab-m").classList.toggle("on",t==="m");
-  if(vanMode)renderVan();render();window.scrollTo(0,0)}
+let botMode=false;
+function setTab(t){vanMode=t==="v";payMode=t==="f";botMode=t==="b";document.body.classList.toggle("vanmode",vanMode);document.body.classList.toggle("paymode",payMode);document.body.classList.toggle("botmode",botMode);
+  $("tab-v").classList.toggle("on",vanMode);$("tab-f").classList.toggle("on",payMode);$("tab-m").classList.toggle("on",t==="m");$("tab-b").classList.toggle("on",botMode);
+  if(vanMode)renderVan();if(botMode)renderBot();render();window.scrollTo(0,0)}
 const setVan=on=>setTab(on?"v":"m");
 const faltaOf=mo=>{const me=monthEnd();const un=plan(mo).map((x,i)=>({x,i})).filter(o=>!full(o.x)&&o.x.d<=me);return{un,t:un.reduce((a,o)=>a+(o.x.v-o.x.a),0)}};
 function renderFalta(){
@@ -647,7 +771,7 @@ function vSave(){
 }
 function vAdd(){vOpen(null)}
 {const old=$("add").onclick;$("add").onclick=e=>vanMode?vAdd():old(e)}
-$("tab-m").onclick=()=>setTab("m");$("tab-v").onclick=()=>setTab("v");$("tab-f").onclick=()=>setTab("f");
+$("tab-m").onclick=()=>setTab("m");$("tab-v").onclick=()=>setTab("v");$("tab-f").onclick=()=>setTab("f");$("tab-b").onclick=()=>setTab("b");
 $("vprev").onclick=()=>{vm.m--;if(vm.m<0){vm.m=11;vm.y--}renderVan()};
 $("vnext").onclick=()=>{vm.m++;if(vm.m>11){vm.m=0;vm.y++}renderVan()};
 $("vchips").onclick=e=>{const b=e.target.closest("[data-vs]");if(!b)return;vsub=b.dataset.vs;vPend=null;renderVan()};
@@ -666,7 +790,7 @@ $("vback").addEventListener("click",e=>{if(e.target===$("vback"))vClose()});
 function tickToday(){const n=new Date(),p=x=>String(x).padStart(2,"0");const el=document.getElementById("today");if(el)el.textContent=p(n.getDate())+"/"+p(n.getMonth()+1)+"/"+n.getFullYear()}
 tickToday();setInterval(tickToday,30000);document.addEventListener("visibilitychange",tickToday);
 S=migrate(loadLocal()||S);
-const bkData=()=>JSON.stringify({app:"REC Control Cliente",exportado:new Date().toISOString(),mothers:S.mothers,pay:S.pay||{},van:S.van},null,1);
+const bkData=()=>JSON.stringify({app:"REC Control Cliente",exportado:new Date().toISOString(),mothers:S.mothers,pay:S.pay||{},van:S.van,bot:S.bot},null,1);
 const bkMsg=(t,bad)=>{$("berr").style.color=bad?"var(--late)":"var(--brand)";$("berr").textContent=t};
 $("bk").onclick=()=>{$("btext").value="";bkMsg("");$("brest").textContent="Restaurar do texto/arquivo";$("bback").classList.add("on")};
 $("bclose").onclick=()=>$("bback").classList.remove("on");
@@ -695,8 +819,76 @@ $("brest").onclick=()=>{
     if(!$("btext").value.trim()){bkMsg("Escolha um arquivo (Abrir arquivo) ou cole o texto do backup.",1);return}
     $("brest").textContent="Confirmar: substitui os dados atuais";return}
   try{const v=JSON.parse($("btext").value);if(!v||!Array.isArray(v.mothers))throw 0;
-    S=migrate(JSON.parse(JSON.stringify({mothers:v.mothers,pay:v.pay||{},van:v.van})));persist();render();renderVan();$("bback").classList.remove("on");toast("Backup restaurado ✓")}
+    S=migrate(JSON.parse(JSON.stringify({mothers:v.mothers,pay:v.pay||{},van:v.van,bot:v.bot})));persist();render();renderVan();renderBot();$("bback").classList.remove("on");toast("Backup restaurado ✓")}
   catch(e){bkMsg("Backup inválido.",1);$("brest").textContent="Restaurar do texto/arquivo"}
+};
+
+/* ---------- bot WhatsApp ---------- */
+const BOT_CONN_KEY="rec_bot_conn";
+let botConn={url:"",token:"",lastSync:"",lastMsg:""};
+try{botConn=Object.assign(botConn,JSON.parse(localStorage.getItem(BOT_CONN_KEY)||"{}"))}catch(e){}
+const botConnSave=()=>{try{localStorage.setItem(BOT_CONN_KEY,JSON.stringify(botConn))}catch(e){}};
+const botBase=()=>{let u=String(botConn.url||"").trim().replace(/\/+$/,"");if(u&&!/^https?:\/\//i.test(u))u="http://"+u;return u};
+function botPayload(){
+  return {app:"REC Control Cliente",versao:19,enviadoEm:new Date().toISOString(),
+    config:Object.assign(botCfgPadrao(),S.bot||{}),
+    clientes:S.mothers.map(mo=>{
+      const pl=plan(mo),i=idxNext(mo),x=i>=0?pl[i]:null;
+      return {id:mo.id,nome:mo.name||"",aluno:mo.kid||"",telefone:normPhone(mo.phone||""),
+        situacao:!x?"pago":(x.d<today()?"atrasado":"pendente"),
+        parcela:x?{numero:i+1,total:pl.length,vencimento:x.d,valor:Math.round((x.v-x.a)*100)/100,valorParcela:x.v}:null,
+        bot:Object.assign(botCliPadrao(),mo.bot||{})};
+    })};
+}
+let botSyncBusy=false,botSyncT=null;
+async function botSync(manual){
+  const base=botBase();
+  if(!base||!botConn.token){if(manual)toast("Preencha o endereço e o token do bot");return false}
+  if(botSyncBusy)return false;botSyncBusy=true;
+  if(manual)$("botSyncStatus").textContent="Sincronizando…";
+  try{
+    const r=await fetch(base+"/api/sync",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+botConn.token},body:JSON.stringify(botPayload())});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.erro||("servidor respondeu "+r.status));
+    botConn.lastSync=new Date().toISOString();
+    botConn.lastMsg="✓ Sincronizado: "+(j.clientes!=null?j.clientes:S.mothers.length)+" cliente(s)";
+    botConnSave();renderBotStatus();if(manual)toast("Bot sincronizado ✓");return true;
+  }catch(e){
+    botConn.lastMsg="⚠ Não sincronizou ("+((e&&e.message)||e)+"). Confira o endereço/token e se o bot está ligado na VPS.";
+    botConnSave();renderBotStatus();if(manual)toast("Não sincronizou com o bot");return false;
+  }finally{botSyncBusy=false}
+}
+window.__botAutoSync=()=>{if(!botBase()||!botConn.token)return;clearTimeout(botSyncT);botSyncT=setTimeout(()=>botSync(false),3000)};
+function renderBotStatus(){
+  const el=$("botSyncStatus");if(!el)return;
+  el.textContent=botConn.lastMsg?(botConn.lastMsg+(botConn.lastSync?" · "+new Date(botConn.lastSync).toLocaleString("pt-BR"):"")):"Ainda não sincronizou.";
+}
+const botRuleLabel=c=>c.ruleType==="nodia"?"no dia do vencimento":c.ruleType==="fixo"?("dia "+c.fixedDay+" do mês do vencimento"):(c.ruleDays+" dia(s) "+(c.ruleType==="depois"?"depois":"antes")+" do vencimento");
+const botChannelLabel=v=>({meu:"meu número",oficial:"oficial",meu_oficial:"meu número (oficial de reserva)",oficial_meu:"oficial (meu número de reserva)"}[v]||v);
+function renderBot(){
+  if(!$("bot"))return;
+  $("botUrl").value=botConn.url||"";$("botToken").value=botConn.token||"";
+  const c=Object.assign(botCfgPadrao(),S.bot||{});
+  $("botEnabled").checked=!!c.enabled;$("botChannel").value=c.channel;$("botRuleType").value=c.ruleType;
+  $("botRuleDays").value=c.ruleDays;$("botFixedDay").value=c.fixedDay;$("botTime").value=c.time||"09:00";
+  $("botAudience").value=c.audience;$("botPix").value=c.pix||"";$("botText").value=c.text||"";
+  renderBotStatus();
+  const rows=S.mothers.slice().sort(byName);
+  $("botClients").innerHTML=rows.length?rows.map(mo=>{
+    const b=Object.assign(botCliPadrao(),mo.bot||{});
+    const desc=!normPhone(mo.phone||"")?"⚠ sem WhatsApp cadastrado":b.mode==="off"?"🚫 não recebe mensagem":b.mode==="custom"?("só dele(a): "+botRuleLabel(b)+" às "+(b.time||"09:00")+" · "+botChannelLabel(b.channel)):("programação de todos · "+fmtPhone(mo.phone));
+    return `<div class="bcli"><div class="info2"><b>${esc(mo.name)}${mo.kid?" ("+esc(mo.kid)+")":""}</b><small>${esc(desc)}</small></div><button data-botedit="${mo.id}">✏️ Editar</button></div>`;
+  }).join(""):`<div class="hint">Nenhum cliente cadastrado ainda.</div>`;
+}
+$("botClients").onclick=e=>{const b=e.target.closest("[data-botedit]");if(b)openForm(b.dataset.botedit)};
+$("botSaveConn").onclick=()=>{botConn.url=$("botUrl").value.trim();botConn.token=$("botToken").value.trim();botConnSave();toast("Endereço e token salvos ✓");botSync(true)};
+$("botSync").onclick=()=>{botConn.url=$("botUrl").value.trim();botConn.token=$("botToken").value.trim();botConnSave();botSync(true)};
+$("botSaveCfg").onclick=()=>{
+  S.bot={enabled:$("botEnabled").checked,channel:$("botChannel").value,ruleType:$("botRuleType").value,
+    ruleDays:clampInt($("botRuleDays").value,0,30,2),fixedDay:clampInt($("botFixedDay").value,1,31,10),
+    time:$("botTime").value||"09:00",audience:$("botAudience").value,pix:$("botPix").value.trim(),
+    text:$("botText").value.trim()||BOT_TEXT_PADRAO};
+  persist();toast("Programação salva ✓");botSync(false);
 };
 
 (function(){
@@ -709,7 +901,7 @@ $("brest").onclick=()=>{
   $("updgo").onclick=async()=>{$("updgo").textContent="Baixando…";try{const r=await fetch(U+"index.html?t="+Date.now(),{cache:"no-store"});const h=await r.text();if(!r.ok||h.indexOf("</html>")<0||h.indexOf("var APPVER=")<0)throw 0;localStorage.setItem("rec_upd",JSON.stringify({v:j.v,h:h}));location.reload()}catch(e){$("updgo").textContent="Falhou, tente de novo"}}}
  chk();document.addEventListener("visibilitychange",()=>{if(!document.hidden)chk()});
 })();
-render();renderVan();
+render();renderVan();renderBot();
 initCloud();
 }
 </script>
