@@ -591,7 +591,10 @@ religue a chave e salve) — as programações daquele cliente voltam a valer.
 Salvar um cliente só traz de volta as programações dele; os outros
 continuam removidos até serem salvos também. O **histórico** mostra o **horário programado x horário real** de
 cada envio ("na hora ✓" ou o atraso em segundos; se o servidor estava fora,
-marca recuperação).
+marca recuperação). O botão **Apagar todo o histórico** (com confirmação,
+mostrando quantos registros) apaga só a lista exibida: as mensagens já
+enviadas **não** são reenviadas, e programações, clientes e configurações
+não mudam.
 
 ---
 

@@ -34,7 +34,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const MOCK = process.env.MOCK === '1';
 const MOCK_FAIL = process.env.MOCK_FAIL_CHANNEL || '';
 const TZ = 'America/Sao_Paulo';
-const VERSAO_SERVIDOR = 31; // exposta no painel e na sincronizacao (app detecta servidor antigo)
+const VERSAO_SERVIDOR = 32; // exposta no painel e na sincronizacao (app detecta servidor antigo)
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const WA_DIR = path.join(DATA_DIR, 'wa-session');
@@ -577,6 +577,7 @@ function statusPublico() {
     proximasAgrupadas,
     proximas: todasProximas.slice(0, 50).map(itemProxima),
     history: S.history.slice(0, 100).map(({ texto, ...h }) => h),
+    historicoTotal: S.history.length,
     optouts: Object.entries(S.optouts).map(([telefone, v]) => ({ telefone, em: v.em, origem: v.origem })),
     appToken: S.appToken, intervalMinSec: S.intervalMinSec, intervalMaxSec: S.intervalMaxSec,
   };
@@ -730,6 +731,14 @@ const server = http.createServer(async (req, res) => {
         save(); agendarProximo();
         return json(res, 200, { ok: true, removidas: futuras.length, usuarios });
       }
+      if (p === '/api/admin/historico/apagar' && req.method === 'POST') {
+        /* apaga SO a lista exibida; sentKeys/attempts (anti-duplicado) ficam:
+           mensagem ja enviada continua nao sendo reenviada */
+        const apagados = S.history.length;
+        S.history = [];
+        saveNow();
+        return json(res, 200, { ok: true, apagados });
+      }
       if (p === '/api/admin/optout/remove' && req.method === 'POST') { const b = await bodyJSON(req); delete S.optouts[normPhone(b.telefone)]; save(); return json(res, 200, { ok: true }); }
       if (p === '/api/admin/run-now' && req.method === 'POST') { const r = await runScheduler(true); return json(res, 200, { ok: true, ...r }); }
       return json(res, 404, { erro: 'rota nao encontrada' });
@@ -809,7 +818,9 @@ Webhook para cadastrar na Meta: <code id="webhookUrl"></code> · Verify token: <
 <div id="proximas"></div></div>
 <div class="card"><h3>👥 Clientes sincronizados</h3><div id="clientes"></div></div>
 <div class="card"><h3>🚫 Pediram para parar (PARAR)</h3><div id="optouts"></div></div>
-<div class="card"><h3>🧾 Histórico de envios</h3><div id="historico"></div></div>
+<div class="card"><h3>🧾 Histórico de envios</h3>
+<button class="danger" id="btnApagarHistorico" onclick="apagarHistorico()">Apagar todo o histórico</button>
+<div id="historico"></div></div>
 <div class="card"><h3>🔑 Trocar senha do painel</h3><label>Nova senha</label><input id="novaSenha" type="password">
 <button class="alt" onclick="trocarSenha()">Trocar senha</button></div>
 </div><div class="hint" style="text-align:center;margin:16px 0">Servidor do bot v__VERSAO__</div></div>
@@ -845,7 +856,10 @@ async function carregar(){
   $('clientes').innerHTML=ST.clientes.length?'<table><tr><th>Cliente</th><th>WhatsApp</th><th>Situação</th><th>Próxima parcela</th></tr>'+ST.clientes.map(c=>'<tr><td>'+esc(c.nome)+(c.aluno?' ('+esc(c.aluno)+')':'')+'</td><td>'+(c.telefone?esc(c.telefone):'<b>sem número</b>')+'</td><td>'+esc(c.situacao)+'</td><td>'+(c.parcela?esc(c.parcela.vencimento.split('-').reverse().join('/'))+' · R$ '+Number(c.parcela.valor).toFixed(2).replace('.',','):'—')+'</td></tr>').join('')+'</table>':'<div class="hint">Nenhum cliente sincronizado ainda.</div>';
   $('optouts').innerHTML=ST.optouts.length?ST.optouts.map(o=>'<p>'+esc(o.telefone)+' · '+esc(new Date(o.em).toLocaleString('pt-BR'))+' ('+esc(o.origem)+') <button class="alt" onclick="reativar(\\''+esc(o.telefone)+'\\')">Voltar a receber</button></p>').join(''):'<div class="hint">Ninguém pediu para parar.</div>';
   const fmtH=iso=>iso?new Date(iso).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—';
-  $('historico').innerHTML=ST.history.length?ST.history.map(h=>'<div class="item"><b>'+esc(h.nome)+'</b>'+(h.caixa?' · '+esc(h.caixa):'')+(h.parcela?' · parcela '+esc(h.parcela):'')+'<div class="linha"><small>Programado '+esc(fmtH(h.programadoPara))+' · enviado '+esc(fmtH(h.em))+(h.atrasoSeg!=null?' · '+(h.atrasoSeg<=2?'na hora ✓':'atraso de '+h.atrasoSeg+'s'):'')+'</small></div><div class="linha">'+esc(h.resultado)+(h.canal?' · '+esc(canalNome(h.canal)):'')+(h.detalhe?'<br><small>'+esc(h.detalhe)+'</small>':'')+'</div></div>').join(''):'<div class="hint">Nenhum envio ainda. Aqui você confere a pontualidade: horário programado x horário real de cada envio.</div>';
+  const histTotal=ST.historicoTotal!=null?ST.historicoTotal:ST.history.length;
+  $('btnApagarHistorico').textContent='Apagar todo o histórico'+(histTotal?' ('+histTotal+')':'');
+  $('btnApagarHistorico').style.display=histTotal?'':'none';
+  $('historico').innerHTML=ST.history.length?ST.history.map(h=>'<div class="item"><b>'+esc(h.nome)+'</b>'+(h.caixa?' · '+esc(h.caixa):'')+(h.parcela?' · parcela '+esc(h.parcela):'')+'<div class="linha"><small>Programado '+esc(fmtH(h.programadoPara))+' · enviado '+esc(fmtH(h.em))+(h.atrasoSeg!=null?' · '+(h.atrasoSeg<=2?'na hora ✓':'atraso de '+h.atrasoSeg+'s'):'')+'</small></div><div class="linha">'+esc(h.resultado)+(h.canal?' · '+esc(canalNome(h.canal)):'')+(h.detalhe?'<br><small>'+esc(h.detalhe)+'</small>':'')+'</div></div>').join(''):'<div class="hint">Nenhum envio no histórico.</div>';
   qr();
 }
 async function qr(){try{const q=await api('/api/admin/wa/qr');$('qrBox').innerHTML=q.qr?'<img class="qr" src="'+q.qr+'" alt="QR Code do WhatsApp"><div class="hint" style="text-align:center">Leia com o WhatsApp do seu celular. O QR muda a cada poucos segundos; esta tela atualiza sozinha.</div>':''}catch(e){}}
@@ -872,6 +886,14 @@ async function removerTodos(){
   try{const r=await api('/api/admin/proximas/remover-todos','POST',{});
     alert('Removidas '+r.removidas+' mensagem(ns) programada(s) de '+r.usuarios+' usuário(s) ✓');carregar();
   }catch(e){alert('Não removeu: '+e.message)}
+}
+async function apagarHistorico(){
+  const total=(ST&&(ST.historicoTotal!=null?ST.historicoTotal:ST.history.length))||0;
+  if(!total)return;
+  if(!confirm('Apagar todo o histórico de envios ('+total+' registro(s))?\\n\\nApaga só a lista do histórico. As mensagens já enviadas NÃO são reenviadas, e programações, clientes e configurações não mudam.'))return;
+  try{const r=await api('/api/admin/historico/apagar','POST',{});
+    alert('Histórico apagado: '+r.apagados+' registro(s) ✓');carregar();
+  }catch(e){alert('Não apagou: '+e.message)}
 }
 async function reativar(tel){await api('/api/admin/optout/remove','POST',{telefone:tel});carregar()}
 carregar();
