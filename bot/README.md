@@ -199,12 +199,36 @@ sudo cat /etc/rec-bot.env
 
 Anote e feche. Também **não mande foto disso**.
 
-### 4.4 Atualizar depois (reinstalar sem perder nada)
+### 4.4 Atualização automática (o comando é só na primeira vez)
 
-Para atualizar o bot, é só **rodar o mesmo comando do instalador de novo**.
-Ele atualiza o programa e **preserva** senha, token, sessão do WhatsApp,
-clientes sincronizados e histórico. No fim ele avisa que foi uma atualização
-e que senha/token foram preservados.
+**Você não precisa rodar o comando do instalador toda vez que sair
+atualização.** O comando é necessário só:
+
+- na **primeira instalação**; e
+- **uma última vez** para sair do servidor antigo (antes da v25) e ativar
+  a atualização automática.
+
+Da v25 em diante, o **servidor se atualiza sozinho**: ele confere a cada
+**5 minutos** se saiu versão nova no repositório público, confere a
+integridade (sha256) e a sintaxe antes de trocar, faz backup da versão
+anterior, **preserva senha, token, sessão do WhatsApp, clientes e
+histórico**, reinicia sozinho e, se a versão nova não subir, **volta
+sozinho para a anterior**. Em até ~5 minutos depois de cada publicação o
+servidor já está atualizado, sem você fazer nada.
+
+Para conferir: abra https://bot.recnetvpn.com — no **Status** aparece a
+versão do servidor, **"atualização automática ATIVADA"**, a última
+conferência e o resultado; no rodapé, **"Servidor do bot v25"** (ou maior).
+
+Se o aplicativo avisar **"Servidor do bot DESATUALIZADO na VPS"**, é o
+servidor antigo pedindo essa **última** rodada do comando:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Rudn31/rec-update/main/bot/install.sh | sudo bash
+```
+
+Depois salve um cliente de novo no aplicativo. Daí em diante, nunca mais
+precisa do comando para atualizar o bot.
 
 ---
 
@@ -708,7 +732,7 @@ Todos no terminal SSH da VPS, como root:
 | Reiniciar o bot | `sudo systemctl restart rec-bot` |
 | Ver os últimos registros/erros | `journalctl -u rec-bot -n 50 --no-pager` |
 | Rever senha do painel e token do app | `sudo cat /etc/rec-bot.env` |
-| Atualizar o bot (preserva tudo) | `curl -fsSL https://raw.githubusercontent.com/Rudn31/rec-update/main/bot/install.sh \| sudo bash` |
+| Atualizar o bot | **Automático** (confere a cada 5 min; comando só na 1ª instalação / última vez p/ ativar — seção 4.4) |
 
 Arquivos importantes na VPS:
 

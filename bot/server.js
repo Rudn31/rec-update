@@ -1,4 +1,26 @@
 'use strict';
+/* Guarda de atualizacao automatica: se a versao nova nao subir apos 2
+   tentativas, restaura o backup da anterior e sai (systemd religa). */
+try {
+  const _fs = require('fs'), _path = require('path');
+  const _dd = process.env.DATA_DIR || _path.join(__dirname, 'data');
+  const _pf = _path.join(_dd, 'update-pending.json');
+  if (_fs.existsSync(_pf)) {
+    const _p = JSON.parse(_fs.readFileSync(_pf, 'utf8'));
+    _p.tentativas = (_p.tentativas || 0) + 1;
+    if (_p.tentativas >= 3 && _p.backupDir && _fs.existsSync(_p.backupDir)) {
+      for (const _f of ['server.js', 'package.json', 'README.md']) {
+        const _src = _path.join(_p.backupDir, _f);
+        if (_fs.existsSync(_src)) _fs.copyFileSync(_src, _path.join(__dirname, _f));
+      }
+      _fs.writeFileSync(_path.join(_dd, 'auto-update.json'), JSON.stringify({ ativada: true, versaoRecusada: _p.para, ultimaConferencia: new Date().toISOString(), ultimoResultado: 'versao v' + _p.para + ' nao subiu; voltou para a anterior (v' + _p.de + ') e nao tenta essa versao de novo' }));
+      _fs.unlinkSync(_pf);
+      console.error('auto-update: rollback para v' + _p.de);
+      process.exit(1);
+    }
+    _fs.writeFileSync(_pf, JSON.stringify(_p));
+  }
+} catch (e) { if (e && e.code !== 'ENOENT') console.error('guarda auto-update:', e.message); }
 /* REC Bot WhatsApp — servidor do bot do REC Control Cliente.
    Canais: numero pessoal (WhatsApp Web via Baileys/QR) e WhatsApp oficial (Meta Cloud API).
    Sem segredos no codigo: senha/token vem do ambiente (instalador) e ficam em DATA_DIR/state.json (600). */
@@ -418,6 +440,73 @@ function agendarProximo() {
   timerAgendador = setTimeout(() => runScheduler(false).catch(e => console.error(e)), delay);
 }
 
+
+/* ---------- atualizacao automatica do servidor ----------
+   Depois da instalacao (ultima vez com o comando), o servidor confere a
+   cada 5 min o manifesto no repo publico e se atualiza sozinho: baixa so
+   de raw.githubusercontent.com/Rudn31/rec-update/main/bot, confere sha256
+   e sintaxe antes de trocar, faz backup, preserva dados/sessao/segredos
+   (ficam fora da pasta do app) e sai para o systemd religar na versao
+   nova. Se nao subir, a guarda no topo volta para a anterior. */
+const UPDATE_BASE = process.env.REC_BOT_UPDATE_URL || 'https://raw.githubusercontent.com/Rudn31/rec-update/main/bot';
+const UPDATE_MS = +(process.env.REC_BOT_UPDATE_MS || 5 * 60 * 1000);
+const UPDATE_STATUS_FILE = path.join(DATA_DIR, 'auto-update.json');
+let updateStatus = { ativada: process.env.REC_BOT_NO_AUTO_UPDATE !== '1', ultimaConferencia: null, ultimoResultado: 'ainda nao conferiu' };
+try { updateStatus = Object.assign(updateStatus, JSON.parse(fs.readFileSync(UPDATE_STATUS_FILE, 'utf8'))); } catch (e) {}
+updateStatus.ativada = process.env.REC_BOT_NO_AUTO_UPDATE !== '1';
+function salvarUpdateStatus(resultado) {
+  updateStatus.ultimaConferencia = nowISO();
+  if (resultado) updateStatus.ultimoResultado = resultado;
+  try { fs.writeFileSync(UPDATE_STATUS_FILE, JSON.stringify(updateStatus)); } catch (e) {}
+}
+let conferindoUpdate = false;
+async function conferirAtualizacao(motivo) {
+  if (!updateStatus.ativada || conferindoUpdate) return { atualizado: false };
+  conferindoUpdate = true;
+  try {
+    const r = await fetch(UPDATE_BASE + '/version.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) throw new Error('manifesto respondeu ' + r.status);
+    const man = await r.json();
+    const nova = +man.versao || 0;
+    if (!(nova > VERSAO_SERVIDOR)) { salvarUpdateStatus('ja esta na versao mais nova (v' + VERSAO_SERVIDOR + ')'); return { atualizado: false }; }
+    if (updateStatus.versaoRecusada && nova <= updateStatus.versaoRecusada) { salvarUpdateStatus('versao v' + nova + ' ja falhou ao subir antes; aguardando versao maior (continua na v' + VERSAO_SERVIDOR + ')'); return { atualizado: false }; }
+    const arquivos = ['server.js', 'package.json', 'README.md'];
+    const stage = path.join(__dirname, '.update-stage');
+    fs.rmSync(stage, { recursive: true, force: true }); fs.mkdirSync(stage, { recursive: true });
+    for (const f of arquivos) {
+      const esperado = man.arquivos && man.arquivos[f];
+      if (!esperado) throw new Error('manifesto sem sha256 de ' + f);
+      const fr = await fetch(UPDATE_BASE + '/' + f + '?t=' + Date.now(), { cache: 'no-store' });
+      if (!fr.ok) throw new Error('download de ' + f + ' respondeu ' + fr.status);
+      const buf = Buffer.from(await fr.arrayBuffer());
+      const hash = crypto.createHash('sha256').update(buf).digest('hex');
+      if (hash !== esperado) throw new Error('sha256 nao confere em ' + f + ' — atualizacao cancelada');
+      fs.writeFileSync(path.join(stage, f), buf);
+    }
+    require('child_process').execFileSync(process.execPath, ['--check', path.join(stage, 'server.js')], { stdio: 'pipe' });
+    const pkgNovo = fs.readFileSync(path.join(stage, 'package.json'), 'utf8');
+    const pkgAtual = fs.existsSync(path.join(__dirname, 'package.json')) ? fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8') : '';
+    const backupDir = path.join(DATA_DIR, 'backup-servidor-v' + VERSAO_SERVIDOR);
+    fs.rmSync(backupDir, { recursive: true, force: true }); fs.mkdirSync(backupDir, { recursive: true });
+    for (const f of arquivos) { const cur = path.join(__dirname, f); if (fs.existsSync(cur)) fs.copyFileSync(cur, path.join(backupDir, f)); }
+    for (const f of arquivos) fs.renameSync(path.join(stage, f), path.join(__dirname, f));
+    fs.rmSync(stage, { recursive: true, force: true });
+    if (pkgNovo !== pkgAtual) {
+      try { require('child_process').execSync('npm install --omit=dev --no-audit --no-fund', { cwd: __dirname, stdio: 'pipe', timeout: 180000 }); }
+      catch (e) { console.error('auto-update npm:', e.message); }
+    }
+    fs.writeFileSync(path.join(DATA_DIR, 'update-pending.json'), JSON.stringify({ de: VERSAO_SERVIDOR, para: nova, backupDir, tentativas: 0, em: nowISO() }));
+    salvarUpdateStatus('atualizando da v' + VERSAO_SERVIDOR + ' para a v' + nova + ' (' + (motivo || 'conferencia periodica') + '); reiniciando');
+    console.log('auto-update: v' + VERSAO_SERVIDOR + ' -> v' + nova + ', reiniciando');
+    setTimeout(() => process.exit(0), 600);
+    return { atualizado: true, para: nova };
+  } catch (e) {
+    salvarUpdateStatus('conferencia falhou: ' + e.message + ' (continua na v' + VERSAO_SERVIDOR + ')');
+    console.error('auto-update:', e.message);
+    return { atualizado: false, erro: e.message };
+  } finally { conferindoUpdate = false; }
+}
+
 /* ---------- HTTP ---------- */
 function json(res, code, obj) { const b = JSON.stringify(obj); res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS' }); res.end(b); }
 function bodyJSON(req) { return new Promise((resolve, reject) => { let d = ''; req.on('data', c => { d += c; if (d.length > 5e6) req.destroy(); }); req.on('end', () => { try { resolve(d ? JSON.parse(d) : {}); } catch (e) { reject(e); } }); req.on('error', reject); }); }
@@ -446,7 +535,7 @@ function proximoEnvio() {
 function statusPublico() {
   const hoje = agoraSP().date;
   return {
-    paused: S.paused, mock: MOCK, versaoServidor: VERSAO_SERVIDOR, proximoEnvio: proximoEnvio(),
+    paused: S.paused, mock: MOCK, versaoServidor: VERSAO_SERVIDOR, proximoEnvio: proximoEnvio(), autoUpdate: updateStatus,
     meuNumero: { status: wa.status, numero: wa.numero, erro: wa.erro, temQr: !!wa.qrDataUrl },
     oficial: { configurado: metaConfigurado(), phoneNumberId: S.meta.phoneNumberId, tokenFinal: S.meta.token ? '••••' + S.meta.token.slice(-4) : '', graphVersion: S.meta.graphVersion, mode: S.meta.mode, templateName: S.meta.templateName, templateLang: S.meta.templateLang, templateParams: S.meta.templateParams, verifyToken: S.meta.verifyToken },
     sync: S.sync ? { recebidoEm: S.sync.recebidoEm, clientes: (S.sync.clientes || []).length, config: S.sync.config } : null,
@@ -507,6 +596,7 @@ const server = http.createServer(async (req, res) => {
       S.sync = { recebidoEm: nowISO(), config: b.config, clientes: b.clientes.map(c => ({ ...c, telefone: normPhone(c.telefone) })) };
       save();
       setTimeout(() => runScheduler(false).catch(e => console.error(e)), 100);
+      if ((+b.versao || 0) > VERSAO_SERVIDOR) setTimeout(() => conferirAtualizacao('app mais novo sincronizou').catch(() => {}), 300);
       return json(res, 200, { ok: true, clientes: S.sync.clientes.length, versaoServidor: VERSAO_SERVIDOR, proximoEnvio: proximoEnvio() });
     }
 
@@ -645,7 +735,7 @@ async function carregar(){
    '<p>Meu número: <span class="pill '+(wa.status==='conectado'?'ok':wa.status==='aguardando_qr'?'':'bad')+'">'+esc(wa.status)+'</span> '+esc(wa.numero||'')+'</p>'+
    '<p>Oficial: <span class="pill '+(of.configurado?'ok':'bad')+'">'+(of.configurado?'configurado':'não configurado')+'</span></p>'+
    '<p>App sincronizado: '+(ST.sync?esc(new Date(ST.sync.recebidoEm).toLocaleString('pt-BR'))+' · '+ST.sync.clientes+' cliente(s) · envio automático '+(ST.sync.config&&ST.sync.config.enabled?'ATIVADO':'desativado'):'<b>nunca</b> — abra o app, aba Bot, cole endereço/token e sincronize')+'</p>'+
-   '<p>Servidor do bot <b>v'+esc(ST.versaoServidor||'?')+'</b></p>'+(ST.paused?'<p><span class="pill bad">ENVIOS PAUSADOS</span></p>':'');
+   '<p>Servidor do bot <b>v'+esc(ST.versaoServidor||'?')+'</b> · atualização automática <b>'+(ST.autoUpdate&&ST.autoUpdate.ativada?'ATIVADA':'desativada')+'</b>'+(ST.autoUpdate&&ST.autoUpdate.ultimaConferencia?' · última conferência '+esc(new Date(ST.autoUpdate.ultimaConferencia).toLocaleString('pt-BR')):'')+(ST.autoUpdate&&ST.autoUpdate.ultimoResultado?'<br><small>'+esc(ST.autoUpdate.ultimoResultado)+'</small>':'')+'</p>'+(ST.paused?'<p><span class="pill bad">ENVIOS PAUSADOS</span></p>':'');
   $('btnPause').textContent=ST.paused?'Retomar envios':'Pausar envios';
   $('waStatus').innerHTML=wa.status==='conectado'?('✅ Conectado no número <b>'+esc(wa.numero)+'</b>'):'Status: '+esc(wa.status)+(wa.erro?' · '+esc(wa.erro):'');
   $('metaPhoneId').value=of.phoneNumberId||'';$('metaTokenAtual').textContent=of.tokenFinal?('(atual termina em '+of.tokenFinal+')'):'';
@@ -681,6 +771,17 @@ if (require.main === module) {
     waStart().catch(e => console.error(e));
     setTimeout(() => runScheduler(false).catch(() => {}), 500); // catch-up ao subir
     agendarProximo();
+    /* subiu bem na versao nova: limpa a guarda e registra */
+    setTimeout(() => {
+      try {
+        const pf = path.join(DATA_DIR, 'update-pending.json');
+        if (fs.existsSync(pf)) { const pp = JSON.parse(fs.readFileSync(pf, 'utf8')); fs.unlinkSync(pf); salvarUpdateStatus('atualizado para a v' + VERSAO_SERVIDOR + ' ✓ (antes v' + pp.de + ')'); }
+      } catch (e) {}
+    }, 15000);
+    if (updateStatus.ativada) {
+      setTimeout(() => conferirAtualizacao('ao subir').catch(() => {}), 20000);
+      setInterval(() => conferirAtualizacao('conferencia periodica').catch(() => {}), UPDATE_MS);
+    }
   });
 }
-module.exports = { server, runScheduler, programacoes, renderText, buildTemplatePayload, normPhone, dataEnvio, agoraSP, spWallToEpoch, agendarProximo, _state: () => S, _wa: wa };
+module.exports = { server, runScheduler, conferirAtualizacao, programacoes, renderText, buildTemplatePayload, normPhone, dataEnvio, agoraSP, spWallToEpoch, agendarProximo, _state: () => S, _wa: wa };
