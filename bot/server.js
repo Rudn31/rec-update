@@ -30,7 +30,8 @@ function estadoPadrao() {
     appToken: process.env.APP_TOKEN || rand(24),
     sessionSecret: rand(32),
     paused: false,
-    intervalMinSec: 20, intervalMaxSec: 40,
+    intervalMinSec: 0, intervalMaxSec: 0, // hora exata: sem espera entre envios (padrao)
+    horaExataV1: true,
     meta: { phoneNumberId: '', token: '', graphVersion: 'v21.0', mode: 'template', templateName: 'cobranca_mensalidade', templateLang: 'pt_BR', templateParams: ['nome', 'aluno', 'valor', 'vencimento'], verifyToken: rand(18) },
     sync: null,           // {recebidoEm, config, clientes:[...]}
     optouts: {},          // telefone -> {em, origem}
@@ -43,6 +44,9 @@ let S;
 try { S = Object.assign(estadoPadrao(), JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'))); }
 catch (e) { S = estadoPadrao(); }
 S.meta = Object.assign(estadoPadrao().meta, S.meta || {});
+/* hora exata: instalacoes antigas tinham intervalo 20-40s que atrasava quem
+   caia no mesmo minuto; na primeira subida desta versao zera o intervalo. */
+if (!S.horaExataV1) { S.intervalMinSec = 0; S.intervalMaxSec = 0; S.horaExataV1 = true; }
 if (!S.meta.verifyToken) S.meta.verifyToken = rand(18);
 let saveT = null;
 function save() {
@@ -59,7 +63,21 @@ function agoraSP(d) {
   if (!d) d = (MOCK && process.env.MOCK_NOW) ? new Date(process.env.MOCK_NOW) : new Date();
   const p = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).formatToParts(d);
   const o = {}; p.forEach(x => o[x.type] = x.value);
-  return { date: `${o.year}-${o.month}-${o.day}`, time: `${o.hour === '24' ? '00' : o.hour}:${o.minute}`, minutes: (+(o.hour === '24' ? 0 : o.hour)) * 60 + (+o.minute) };
+  const hh = o.hour === '24' ? 0 : +o.hour;
+  return { date: `${o.year}-${o.month}-${o.day}`, time: `${String(hh).padStart(2, '0')}:${o.minute}`, seconds: +o.second, minutes: hh * 60 + (+o.minute), epoch: d.getTime() };
+}
+/* instante exato (epoch ms) de uma data+hora de parede em America/Sao_Paulo */
+function spWallToEpoch(dateStr, timeStr) {
+  const [y, mo, da] = dateStr.split('-').map(Number);
+  const [hh, mm] = String(timeStr || '09:00').split(':').map(Number);
+  let epoch = Date.UTC(y, mo - 1, da, hh || 0, mm || 0, 0);
+  for (let i = 0; i < 2; i++) {
+    const p = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).formatToParts(new Date(epoch));
+    const o = {}; p.forEach(x => o[x.type] = x.value);
+    const paredeComoUTC = Date.UTC(+o.year, +o.month - 1, +o.day, o.hour === '24' ? 0 : +o.hour, +o.minute, +o.second);
+    epoch += Date.UTC(y, mo - 1, da, hh || 0, mm || 0, 0) - paredeComoUTC;
+  }
+  return epoch;
 }
 const addDays = (dateStr, n) => { const d = new Date(dateStr + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 function clampDay(y, m, day) { const last = new Date(Date.UTC(y, m, 0)).getUTCDate(); return `${y}-${String(m).padStart(2, '0')}-${String(Math.min(day, last)).padStart(2, '0')}`; }
@@ -146,7 +164,27 @@ function programacoes(hoje) {
     if (geral.audience === 'atrasados' && situacaoNoDia !== 'atrasado') continue;
     out.push({ cliente: c, cfg, caixa: null, parcela: c.parcela, sendDate, time: cfg.time || '09:00', key: chaveEnvio(c, cfg, sendDate), jaEnviado: !!S.sentKeys[chaveEnvio(c, cfg, sendDate)] });
   }
-  return out.sort((a, b) => (a.sendDate + a.time).localeCompare(b.sendDate + b.time));
+  for (const p of out) { p.epoch = spWallToEpoch(p.sendDate, p.time); p.horarioCliente = p.time; p.espacadoMin = 0; }
+  /* seguranca: o app novo nao deixa dois clientes no mesmo horario; se mesmo
+     assim chegarem iguais (app antigo), espacar 1 minuto por cliente na ordem
+     da sincronizacao (primeiro na hora, proximo +1min...), nunca todos juntos */
+  const ordemCliente = new Map((S.sync.clientes || []).map((c, i) => [c.id, i]));
+  const grupos = new Map();
+  for (const p of out) {
+    const g = p.sendDate + ' ' + p.time;
+    if (!grupos.has(g)) grupos.set(g, new Map());
+    const clientes = grupos.get(g);
+    if (!clientes.has(p.cliente.id)) clientes.set(p.cliente.id, clientes.size);
+  }
+  for (const p of out) {
+    const clientes = grupos.get(p.sendDate + ' ' + p.time);
+    if (clientes.size > 1) {
+      const slot = [...clientes.keys()].sort((a, b) => (ordemCliente.get(a) ?? 0) - (ordemCliente.get(b) ?? 0)).indexOf(p.cliente.id);
+      p.espacadoMin = slot;
+      p.epoch += slot * 60 * 1000;
+    }
+  }
+  return out.sort((a, b) => a.epoch - b.epoch);
 }
 
 /* ---------- canal meu numero (Baileys) ---------- */
@@ -256,12 +294,31 @@ async function enviarOficial(telefone, texto, cliente, geral) {
 function ordemCanais(channel) {
   return { meu: ['meu'], oficial: ['oficial'], meu_oficial: ['meu', 'oficial'], oficial_meu: ['oficial', 'meu'] }[channel] || ['meu'];
 }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 function registrarHistorico(h) { S.history.unshift(Object.assign({ id: rand(8), em: nowISO() }, h)); S.history = S.history.slice(0, 500); save(); }
+/* Meu numero: um envio por vez (o WhatsApp Web nao paraleliza bem), mas SEM
+   espera artificial: o proximo comeca assim que o anterior termina de verdade.
+   Intervalo >0 no painel e escolha do dono e atrasa os seguintes do mesmo minuto. */
+let meuFila = Promise.resolve();
+let meuUltimoFim = 0;
+function enviarMeuNaFila(telefone, texto) {
+  const tarefa = meuFila.then(async () => {
+    const min = Math.max(0, +S.intervalMinSec || 0), max = Math.max(min, +S.intervalMaxSec || 0);
+    if (meuUltimoFim && max > 0) {
+      const espera = (min + Math.random() * (max - min)) * 1000 - (Date.now() - meuUltimoFim);
+      if (espera > 0) await sleep(espera);
+    }
+    try { return await enviarMeuNumero(telefone, texto); }
+    finally { meuUltimoFim = Date.now(); }
+  });
+  meuFila = tarefa.catch(() => {});
+  return tarefa;
+}
 async function enviarComReserva(channel, telefone, texto, cliente, geral) {
   const erros = [];
   for (const canal of ordemCanais(channel)) {
     try {
-      const r = canal === 'meu' ? await enviarMeuNumero(telefone, texto) : await enviarOficial(telefone, texto, cliente, geral);
+      const r = canal === 'meu' ? await enviarMeuNaFila(telefone, texto) : await enviarOficial(telefone, texto, cliente, geral);
       return { canal, messageId: r.messageId, erros };
     } catch (e) {
       erros.push(canal + ': ' + e.message);
@@ -272,52 +329,80 @@ async function enviarComReserva(channel, telefone, texto, cliente, geral) {
 }
 
 /* ---------- agendador ---------- */
-let filaRodando = false;
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+const emVoo = new Set(); // chaves sendo enviadas agora (anti-duplicado concorrente)
 async function runScheduler(force) {
   const agora = agoraSP();
   const resultado = { verificados: 0, enviados: 0, pulados: 0, erros: [] };
-  if (!S.sync || !S.sync.config || !S.sync.config.enabled || S.paused) return resultado;
-  if (filaRodando) return resultado;
+  if (!S.sync || !S.sync.config || !S.sync.config.enabled || S.paused) { agendarProximo(); return resultado; }
+  /* devida = chegou o segundo 00 do horario do cliente (ou passou, no catch-up
+     do mesmo dia ate 20h). Todas as devidas disparam juntas, sem fila global:
+     oficial em paralelo; meu numero em sequencia rapida sem espera artificial. */
   const devidas = programacoes(agora.date).filter(p => {
-    if (p.sendDate !== agora.date || p.jaEnviado) return false;
-    const [hh, mm] = p.time.split(':').map(Number);
-    const inicio = hh * 60 + mm;
-    const limite = Math.max(20 * 60, inicio + 59); // catch-up no mesmo dia ate 20h
-    return agora.minutes >= inicio && agora.minutes <= limite;
+    if (p.sendDate !== agora.date || p.jaEnviado || emVoo.has(p.key)) return false;
+    const limite = Math.max(spWallToEpoch(p.sendDate, '20:00'), p.epoch + 59 * 60 * 1000);
+    return agora.epoch >= p.epoch && agora.epoch <= limite;
   });
-  filaRodando = true;
-  try {
-    for (const p of devidas) {
-      resultado.verificados++;
-      const att = S.attempts[p.key];
-      if (att && att.n >= 3 && Date.now() - att.ultima < 10 * 60 * 1000 && !force) { resultado.pulados++; continue; }
-      const texto = renderText(p.cfg.text, p.cliente, S.sync.config);
-      try {
-        const r = await enviarComReserva(p.cfg.channel, p.cliente.telefone, texto, p.cliente, S.sync.config);
-        S.sentKeys[p.key] = { em: nowISO(), canal: r.canal, resultado: 'enviado' };
-        delete S.attempts[p.key]; save();
-        registrarHistorico({ clienteId: p.cliente.id, nome: p.cliente.nome, telefone: p.cliente.telefone, caixa: p.caixa ? p.caixa.nome : '', parcela: p.parcela ? (p.parcela.numero + '/' + p.parcela.total) : '', canal: r.canal, resultado: 'enviado', detalhe: r.erros.length ? 'reserva apos: ' + r.erros.join(' | ') : '', messageId: r.messageId, texto });
-        resultado.enviados++;
-      } catch (e) {
-        resultado.erros.push(p.cliente.nome + ': ' + e.message);
-        if (e.incerto) {
-          S.sentKeys[p.key] = { em: nowISO(), canal: e.canal || '', resultado: 'incerto' }; save();
-          registrarHistorico({ clienteId: p.cliente.id, nome: p.cliente.nome, telefone: p.cliente.telefone, caixa: p.caixa ? p.caixa.nome : '', parcela: p.parcela ? (p.parcela.numero + '/' + p.parcela.total) : '', canal: e.canal || '', resultado: 'incerto (nao repetido p/ nao duplicar)', detalhe: e.message, texto });
-        } else {
-          S.attempts[p.key] = { n: (att ? att.n : 0) + 1, ultima: Date.now() }; save();
-          registrarHistorico({ clienteId: p.cliente.id, nome: p.cliente.nome, telefone: p.cliente.telefone, caixa: p.caixa ? p.caixa.nome : '', parcela: p.parcela ? (p.parcela.numero + '/' + p.parcela.total) : '', canal: '', resultado: 'falhou', detalhe: e.message, texto });
-          if (!e.desconectado && S.attempts[p.key].n >= 3) { S.sentKeys[p.key] = { em: nowISO(), canal: '', resultado: 'falhou' }; save(); }
-        }
+  const tarefas = devidas.map(async p => {
+    const att = S.attempts[p.key];
+    if (!force && att && att.proxima && agora.epoch < att.proxima) { resultado.pulados++; return; }
+    emVoo.add(p.key);
+    resultado.verificados++;
+    const inicioEpoch = (MOCK && process.env.MOCK_NOW) ? agora.epoch : Date.now();
+    const atrasoSeg = Math.max(0, Math.round((inicioEpoch - p.epoch) / 1000));
+    const base = {
+      clienteId: p.cliente.id, nome: p.cliente.nome, telefone: p.cliente.telefone,
+      caixa: p.caixa ? p.caixa.nome : '', parcela: p.parcela ? (p.parcela.numero + '/' + p.parcela.total) : '',
+      programadoPara: new Date(p.epoch).toISOString(),
+      horarioCliente: p.horarioCliente || p.time, espacadoMin: p.espacadoMin || 0,
+      atrasoSeg, recuperacao: atrasoSeg > 60,
+    };
+    const texto = renderText(p.cfg.text, p.cliente, S.sync.config);
+    try {
+      const r = await enviarComReserva(p.cfg.channel, p.cliente.telefone, texto, p.cliente, S.sync.config);
+      S.sentKeys[p.key] = { em: nowISO(), canal: r.canal, resultado: 'enviado', programadoPara: base.programadoPara, atrasoSeg };
+      delete S.attempts[p.key]; save();
+      registrarHistorico({ ...base, em: new Date(inicioEpoch).toISOString(), canal: r.canal, resultado: 'enviado' + (base.recuperacao ? ' (recuperacao: servidor fora na hora)' : ''), detalhe: r.erros.length ? 'reserva apos: ' + r.erros.join(' | ') : '', messageId: r.messageId, texto });
+      resultado.enviados++;
+    } catch (e) {
+      resultado.erros.push(p.cliente.nome + ': ' + e.message);
+      if (e.incerto) {
+        S.sentKeys[p.key] = { em: nowISO(), canal: e.canal || '', resultado: 'incerto', programadoPara: base.programadoPara, atrasoSeg }; save();
+        registrarHistorico({ ...base, em: new Date(inicioEpoch).toISOString(), canal: e.canal || '', resultado: 'incerto (nao repetido p/ nao duplicar)', detalhe: e.message, texto });
+      } else {
+        /* falhou antes de enviar: tenta de novo em 60s (e no catch-up ate 20h),
+           sem travar os outros clientes do mesmo minuto */
+        S.attempts[p.key] = { n: (att ? att.n : 0) + 1, ultima: Date.now(), proxima: agora.epoch + 60 * 1000 }; save();
+        registrarHistorico({ ...base, em: new Date(inicioEpoch).toISOString(), canal: '', resultado: 'falhou', detalhe: e.message, texto });
+        if (!e.desconectado && S.attempts[p.key].n >= 3) { S.sentKeys[p.key] = { em: nowISO(), canal: '', resultado: 'falhou', programadoPara: base.programadoPara, atrasoSeg }; save(); }
       }
-      if (!MOCK) {
-        const usaPessoal = ordemCanais(p.cfg.channel).includes('meu');
-        const seg = usaPessoal ? S.intervalMinSec + Math.random() * Math.max(0, S.intervalMaxSec - S.intervalMinSec) : 2;
-        await sleep(seg * 1000);
+    } finally { emVoo.delete(p.key); }
+  });
+  await Promise.all(tarefas);
+  agendarProximo();
+  return resultado;
+}
+
+/* timer alinhado ao proximo vencimento: acorda no segundo 00 do horario do
+   proximo cliente (teto de 30s so para reavaliar mudancas de sync/pausa) */
+let timerAgendador = null;
+function agendarProximo() {
+  clearTimeout(timerAgendador);
+  if (MOCK && process.env.MOCK_NOW) return; // relogio simulado: teste chama runScheduler
+  let delay = 30000;
+  try {
+    if (S.sync && S.sync.config && S.sync.config.enabled && !S.paused) {
+      const agora = agoraSP();
+      const futuras = programacoes(agora.date).filter(p => !p.jaEnviado && p.sendDate >= agora.date);
+      for (const p of futuras) {
+        let alvo = p.epoch;
+        const att = S.attempts[p.key];
+        if (att && att.proxima && alvo <= agora.epoch) alvo = att.proxima;
+        if (alvo > agora.epoch) { delay = Math.min(delay, Math.max(0, alvo - agora.epoch)); break; }
+        if (p.sendDate === agora.date) { delay = 0; break; } // devida agora (catch-up)
       }
     }
-  } finally { filaRodando = false; }
-  return resultado;
+  } catch (e) { console.error('agendarProximo:', e.message); }
+  timerAgendador = setTimeout(() => runScheduler(false).catch(e => console.error(e)), delay);
 }
 
 /* ---------- HTTP ---------- */
@@ -344,7 +429,7 @@ function statusPublico() {
     oficial: { configurado: metaConfigurado(), phoneNumberId: S.meta.phoneNumberId, tokenFinal: S.meta.token ? '••••' + S.meta.token.slice(-4) : '', graphVersion: S.meta.graphVersion, mode: S.meta.mode, templateName: S.meta.templateName, templateLang: S.meta.templateLang, templateParams: S.meta.templateParams, verifyToken: S.meta.verifyToken },
     sync: S.sync ? { recebidoEm: S.sync.recebidoEm, clientes: (S.sync.clientes || []).length, config: S.sync.config } : null,
     clientes: S.sync ? S.sync.clientes : [],
-    proximas: programacoes(hoje).filter(p => p.sendDate >= hoje && !p.jaEnviado).slice(0, 50).map(p => ({ nome: p.cliente.nome, aluno: p.cliente.aluno, telefone: p.cliente.telefone, data: p.sendDate, hora: p.time, canal: p.cfg.channel, caixa: p.caixa ? p.caixa.nome : '', parcela: p.parcela ? (p.parcela.numero + '/' + p.parcela.total) : '', vencimento: p.parcela.vencimento, valor: p.parcela.valor })),
+    proximas: programacoes(hoje).filter(p => p.sendDate >= hoje && !p.jaEnviado).slice(0, 50).map(p => ({ nome: p.cliente.nome, aluno: p.cliente.aluno, telefone: p.cliente.telefone, data: p.sendDate, hora: p.time + ':00', espacadoMin: p.espacadoMin || 0, programadoPara: new Date(p.epoch).toISOString(), canal: p.cfg.channel, caixa: p.caixa ? p.caixa.nome : '', parcela: p.parcela ? (p.parcela.numero + '/' + p.parcela.total) : '', vencimento: p.parcela.vencimento, valor: p.parcela.valor })),
     history: S.history.slice(0, 100),
     optouts: Object.entries(S.optouts).map(([telefone, v]) => ({ telefone, em: v.em, origem: v.origem })),
     appToken: S.appToken, intervalMinSec: S.intervalMinSec, intervalMaxSec: S.intervalMaxSec,
@@ -389,7 +474,7 @@ const server = http.createServer(async (req, res) => {
       if (!b || !Array.isArray(b.clientes) || !b.config) return json(res, 400, { erro: 'payload invalido' });
       S.sync = { recebidoEm: nowISO(), config: b.config, clientes: b.clientes.map(c => ({ ...c, telefone: normPhone(c.telefone) })) };
       save();
-      setTimeout(() => runScheduler(false).catch(e => console.error(e)), 500);
+      setTimeout(() => runScheduler(false).catch(e => console.error(e)), 100);
       return json(res, 200, { ok: true, clientes: S.sync.clientes.length });
     }
 
@@ -430,12 +515,12 @@ const server = http.createServer(async (req, res) => {
           return json(res, 502, { erro: e.message });
         }
       }
-      if (p === '/api/admin/pause' && req.method === 'POST') { const b = await bodyJSON(req); S.paused = !!b.paused; save(); return json(res, 200, { ok: true, paused: S.paused }); }
+      if (p === '/api/admin/pause' && req.method === 'POST') { const b = await bodyJSON(req); S.paused = !!b.paused; save(); agendarProximo(); return json(res, 200, { ok: true, paused: S.paused }); }
       if (p === '/api/admin/settings' && req.method === 'POST') {
         const b = await bodyJSON(req);
-        S.intervalMinSec = Math.max(0, Math.min(600, +b.intervalMinSec || 20));
-        S.intervalMaxSec = Math.max(S.intervalMinSec, Math.min(900, +b.intervalMaxSec || 40));
-        save(); return json(res, 200, { ok: true });
+        S.intervalMinSec = Math.max(0, Math.min(600, Number(b.intervalMinSec) || 0));
+        S.intervalMaxSec = Math.max(S.intervalMinSec, Math.min(900, Number(b.intervalMaxSec) || 0));
+        save(); return json(res, 200, { ok: true, intervalMinSec: S.intervalMinSec, intervalMaxSec: S.intervalMaxSec });
       }
       if (p === '/api/admin/token/regenerate' && req.method === 'POST') { S.appToken = rand(24); save(); return json(res, 200, { ok: true, appToken: S.appToken }); }
       if (p === '/api/admin/password' && req.method === 'POST') {
@@ -472,7 +557,7 @@ code{background:#eef3f1;padding:2px 6px;border-radius:6px;word-break:break-all}i
 <button class="alt" onclick="carregar()">🔄 Atualizar</button>
 <button class="alt" id="btnPause" onclick="pausar()">Pausar envios</button>
 <button class="alt" onclick="runNow()">Verificar envios agora</button>
-<div class="hint">⚠ Este painel está em HTTP: a senha trafega sem cadeado. Depois de testar, coloque um domínio com HTTPS (ex.: Cloudflare Tunnel) na frente da porta 8898.</div></div>
+<div class="hint">⏰ Hora exata: cada cliente recebe no segundo 00 do horário dele (fuso America/Sao_Paulo). Confira no histórico: programado x enviado.</div></div>
 
 <div class="card"><h3>📱 Meu número (QR Code)</h3><div id="waStatus"></div><div id="qrBox"></div>
 <div class="hint">No celular: WhatsApp → Aparelhos conectados → Conectar um aparelho → leia o QR. O número fica conectado aqui; se desconectar no celular, leia o QR de novo.</div>
@@ -502,8 +587,9 @@ Webhook para cadastrar na Meta: <code id="webhookUrl"></code> · Verify token: <
 <label>Endereço do servidor</label><input id="appUrl" readonly>
 <label>Token do app</label><input id="appToken" readonly>
 <button class="alt" onclick="novoToken()">Gerar novo token (o antigo para de funcionar)</button>
-<div class="two"><div><label>Intervalo mínimo entre envios (s)</label><input id="intMin" type="number"></div>
-<div><label>Intervalo máximo (s)</label><input id="intMax" type="number"></div></div>
+<div class="hint"><b>Hora exata:</b> o bot dispara no segundo 00 do horário de cada cliente, sem espera entre envios. Intervalo <b>0 = hora exata</b> (padrão). Se colocar intervalo maior que 0, os próximos clientes do mesmo minuto pelo seu número vão atrasar esse tanto — em troca, diminui o risco de o WhatsApp limitar/bloquear o número pessoal.</div>
+<div class="two"><div><label>Intervalo mínimo entre envios pelo meu número (s) — 0 = hora exata</label><input id="intMin" type="number" min="0"></div>
+<div><label>Intervalo máximo (s) — 0 = hora exata</label><input id="intMax" type="number" min="0"></div></div>
 <button class="alt" onclick="salvarSettings()">Salvar intervalos</button></div>
 
 <div class="card"><h3>🗓️ Próximas mensagens programadas</h3><div id="proximas"></div></div>
@@ -536,10 +622,11 @@ async function carregar(){
   $('webhookUrl').textContent=location.origin+'/webhook/meta';$('verifyToken').textContent=of.verifyToken;
   $('appUrl').value=location.origin;$('appToken').value=ST.appToken;
   $('intMin').value=ST.intervalMinSec;$('intMax').value=ST.intervalMaxSec;
-  $('proximas').innerHTML=ST.proximas.length?'<table><tr><th>Quando</th><th>Cliente</th><th>Caixa</th><th>Canal</th><th>Parcela</th></tr>'+ST.proximas.map(p=>'<tr><td>'+esc(p.data.split('-').reverse().join('/'))+' '+esc(p.hora)+'</td><td>'+esc(p.nome)+(p.aluno?' ('+esc(p.aluno)+')':'')+'<br><small>'+esc(p.telefone)+'</small></td><td>'+esc(p.caixa||'—')+'</td><td>'+esc(p.canal)+'</td><td>'+esc(p.parcela||'')+' · vence '+esc(p.vencimento.split('-').reverse().join('/'))+' · R$ '+Number(p.valor).toFixed(2).replace('.',',')+'</td></tr>').join('')+'</table>':'<div class="hint">Nenhuma programada. Confira: Bot ativado no app, clientes com WhatsApp, dia e mensagem preenchidos nas caixas Vencimento/5º dia útil, parcela em aberto, e sincronização feita.</div>';
+  $('proximas').innerHTML=ST.proximas.length?'<table><tr><th>Quando</th><th>Cliente</th><th>Caixa</th><th>Canal</th><th>Parcela</th></tr>'+ST.proximas.map(p=>'<tr><td>'+esc(p.data.split('-').reverse().join('/'))+' '+esc(p.hora)+(p.espacadoMin?'<br><small>horário duplicado: sai +'+p.espacadoMin+'min</small>':'')+'</td><td>'+esc(p.nome)+(p.aluno?' ('+esc(p.aluno)+')':'')+'<br><small>'+esc(p.telefone)+'</small></td><td>'+esc(p.caixa||'—')+'</td><td>'+esc(p.canal)+'</td><td>'+esc(p.parcela||'')+' · vence '+esc(p.vencimento.split('-').reverse().join('/'))+' · R$ '+Number(p.valor).toFixed(2).replace('.',',')+'</td></tr>').join('')+'</table>':'<div class="hint">Nenhuma programada. Confira: Bot ativado no app, clientes com WhatsApp, dia e mensagem preenchidos nas caixas Vencimento/5º dia útil, parcela em aberto, e sincronização feita.</div>';
   $('clientes').innerHTML=ST.clientes.length?'<table><tr><th>Cliente</th><th>WhatsApp</th><th>Situação</th><th>Próxima parcela</th></tr>'+ST.clientes.map(c=>'<tr><td>'+esc(c.nome)+(c.aluno?' ('+esc(c.aluno)+')':'')+'</td><td>'+(c.telefone?esc(c.telefone):'<b>sem número</b>')+'</td><td>'+esc(c.situacao)+'</td><td>'+(c.parcela?esc(c.parcela.vencimento.split('-').reverse().join('/'))+' · R$ '+Number(c.parcela.valor).toFixed(2).replace('.',','):'—')+'</td></tr>').join('')+'</table>':'<div class="hint">Nenhum cliente sincronizado ainda.</div>';
   $('optouts').innerHTML=ST.optouts.length?ST.optouts.map(o=>'<p>'+esc(o.telefone)+' · '+esc(new Date(o.em).toLocaleString('pt-BR'))+' ('+esc(o.origem)+') <button class="alt" onclick="reativar(\\''+esc(o.telefone)+'\\')">Voltar a receber</button></p>').join(''):'<div class="hint">Ninguém pediu para parar.</div>';
-  $('historico').innerHTML=ST.history.length?'<table><tr><th>Quando</th><th>Cliente</th><th>Caixa</th><th>Canal</th><th>Resultado</th></tr>'+ST.history.map(h=>'<tr><td>'+esc(new Date(h.em).toLocaleString('pt-BR'))+'</td><td>'+esc(h.nome)+'<br><small>'+esc(h.telefone)+'</small></td><td>'+esc(h.caixa||'—')+(h.parcela?'<br><small>parcela '+esc(h.parcela)+'</small>':'')+'</td><td>'+esc(h.canal||'—')+'</td><td>'+esc(h.resultado)+(h.detalhe?'<br><small>'+esc(h.detalhe)+'</small>':'')+'</td></tr>').join('')+'</table>':'<div class="hint">Nenhum envio ainda.</div>';
+  const fmtH=iso=>iso?new Date(iso).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—';
+  $('historico').innerHTML=ST.history.length?'<table><tr><th>Programado</th><th>Enviado (real)</th><th>Cliente</th><th>Caixa</th><th>Canal</th><th>Resultado</th></tr>'+ST.history.map(h=>'<tr><td>'+esc(fmtH(h.programadoPara))+'</td><td>'+esc(fmtH(h.em))+(h.atrasoSeg!=null?'<br><small>'+(h.atrasoSeg<=2?'na hora ✓':'atraso de '+h.atrasoSeg+'s')+'</small>':'')+'</td><td>'+esc(h.nome)+'<br><small>'+esc(h.telefone)+'</small></td><td>'+esc(h.caixa||'—')+(h.parcela?'<br><small>parcela '+esc(h.parcela)+'</small>':'')+'</td><td>'+esc(h.canal||'—')+'</td><td>'+esc(h.resultado)+(h.detalhe?'<br><small>'+esc(h.detalhe)+'</small>':'')+'</td></tr>').join('')+'</table>':'<div class="hint">Nenhum envio ainda. Aqui você confere a pontualidade: horário programado x horário real de cada envio.</div>';
   qr();
 }
 async function qr(){try{const q=await api('/api/admin/wa/qr');$('qrBox').innerHTML=q.qr?'<img class="qr" src="'+q.qr+'" alt="QR Code do WhatsApp"><div class="hint" style="text-align:center">Leia com o WhatsApp do seu celular. O QR muda a cada poucos segundos; esta tela atualiza sozinha.</div>':''}catch(e){}}
@@ -560,8 +647,8 @@ if (require.main === module) {
   server.listen(PORT, () => {
     console.log(`REC Bot ouvindo na porta ${PORT} (dados em ${DATA_DIR}${MOCK ? ', MODO MOCK' : ''})`);
     waStart().catch(e => console.error(e));
-    setInterval(() => runScheduler(false).catch(e => console.error(e)), +(process.env.TICK_MS || 30000));
-    setTimeout(() => runScheduler(false).catch(() => {}), 5000);
+    setTimeout(() => runScheduler(false).catch(() => {}), 500); // catch-up ao subir
+    agendarProximo();
   });
 }
-module.exports = { server, runScheduler, programacoes, renderText, buildTemplatePayload, normPhone, dataEnvio, agoraSP, _state: () => S, _wa: wa };
+module.exports = { server, runScheduler, programacoes, renderText, buildTemplatePayload, normPhone, dataEnvio, agoraSP, spWallToEpoch, agendarProximo, _state: () => S, _wa: wa };

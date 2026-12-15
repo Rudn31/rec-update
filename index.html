@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<script>window.__skip=0;var APPVER=21;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);if(_o.v>APPVER&&_o.h){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}}}catch(e){}</script>
+<script>window.__skip=0;var APPVER=22;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);if(_o.v>APPVER&&_o.h){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}}}catch(e){}</script>
 
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6f5c">
@@ -207,7 +207,7 @@ select.in{appearance:auto}
       <option value="meu_oficial">Meu número, oficial de reserva</option>
       <option value="oficial_meu">Oficial, meu número de reserva</option>
     </select>
-    <label for="fbottime">Horário</label>
+    <label for="fbottime">Horário (o bot envia exatamente neste horário, no segundo 00)</label>
     <input class="in" id="fbottime" type="time">
     <div class="pbox" style="margin-top:14px">
       <b>Vencimento</b>
@@ -223,7 +223,7 @@ select.in{appearance:auto}
       <label for="fbottext2">Mensagem do 5º dia útil (só deste cliente)</label>
       <textarea class="in" id="fbottext2" rows="4" style="font-family:inherit" placeholder="Olá, {nome}..."></textarea>
     </div>
-    <div class="hint">Variáveis nas duas mensagens: {nome} {aluno} {valor} {vencimento} {parcela} {pix}. Cada caixa envia <b>uma vez por mês, conforme a quantidade de parcelas</b>, só se a parcela daquele mês estiver em aberto (parcela paga não recebe). Dia vazio ou mensagem vazia = aquela caixa não envia. Ao tocar em <b>Salvar</b>, já sincroniza com o bot e começa a valer.</div>
+    <div class="hint">Variáveis nas duas mensagens: {nome} {aluno} {valor} {vencimento} {parcela} {pix}. Cada caixa envia <b>uma vez por mês, conforme a quantidade de parcelas</b>, só se a parcela daquele mês estiver em aberto (parcela paga não recebe). Dia vazio ou mensagem vazia = aquela caixa não envia. Ao tocar em <b>Salvar</b>, já sincroniza com o bot e começa a valer. Cada cliente recebe <b>exatamente no horário dele</b> — quem está 10:15 recebe 10:15, quem está 10:20 recebe 10:20.</div>
     <label for="fval">Valor da mensalidade (R$) — repete em cada parcela</label><input class="in" id="fval" inputmode="decimal" placeholder="0,00">
     <div class="two"><div><label for="fdue">Dia do vencimento</label><input class="in" id="fdue" type="number" inputmode="numeric" min="1" max="31" placeholder="10"></div>
     <div><label for="fn">Parcelas</label><input class="in" id="fn" type="number" inputmode="numeric" min="1" max="12" placeholder="1"></div></div>
@@ -325,6 +325,27 @@ function botCliNorm(b,due,legadoTexto,legadoPix){
     ]};
 }
 const botCliPadrao=due=>botCliNorm(null,due||10,"","");
+
+/* horario unico por cliente: sempre um minuto diferente do outro */
+const botTimeMin=t=>{const m=/^(\d{2}):(\d{2})$/.exec(t||"");return m?(+m[1])*60+(+m[2]):540};
+const botTimeFmt=min=>{min=((min%1440)+1440)%1440;return String(Math.floor(min/60)).padStart(2,"0")+":"+String(min%60).padStart(2,"0")};
+function botHorariosUsados(excetoId){
+  const usados=new Map();
+  for(const mo of S.mothers){if(mo.id===excetoId)continue;
+    const min=botTimeMin(botCliNorm(mo.bot,mo.due,"","").time);
+    if(!usados.has(min))usados.set(min,mo.name||"outro cliente");}
+  return usados;
+}
+function botProximoLivre(desdeMin,excetoId){
+  const usados=botHorariosUsados(excetoId);
+  for(let i=1;i<=1440;i++){const min=(desdeMin+i)%1440;if(!usados.has(min))return min;}
+  return desdeMin;
+}
+function botHorarioSugeridoNovo(){
+  const usados=botHorariosUsados(null);
+  if(!usados.has(540))return "09:00";
+  return botTimeFmt(botProximoLivre(Math.max(...usados.keys()),null));
+}
 let S={mothers:[],pay:{},van:{fuel:[],docs:[],maint:[]},bot:botCfgPadrao()};
 let filter="todos",query="",editing=null,fM="",fP=[];
 let prevV=0,ref=null,saveT=null,pendDel=null,pendT=null;
@@ -503,7 +524,7 @@ function openForm(id){
   $("fname").value=mo?mo.name:"";$("fkid").value=mo?(mo.kid||""):"";
   $("fphone").value=mo?(mo.phone||""):"";
   const bc=botCliNorm(mo?mo.bot:null,mo?mo.due:10,"","");
-  $("fbotpix").value=bc.pix||"";$("fbotchannel").value=bc.channel;$("fbottime").value=bc.time;
+  $("fbotpix").value=bc.pix||"";$("fbotchannel").value=bc.channel;$("fbottime").value=mo?bc.time:botHorarioSugeridoNovo();
   $("fbotdia1").value=bc.caixas[0].dia;$("fbottext1").value=bc.caixas[0].texto;
   $("fbotdia2").value=bc.caixas[1].dia;$("fbottext2").value=bc.caixas[1].texto;
   $("fval").value=mo?String(mo.value).replace(".",","):"";
@@ -530,7 +551,16 @@ function saveForm2(){
   if(phoneRaw&&(phoneDig.length<10||phoneDig.length>13)){ferr("WhatsApp inválido: informe DDD + número");return}
   const dia1=$("fbotdia1").value.trim(),dia2=$("fbotdia2").value.trim();
   if((dia1&&!botDia(dia1))||(dia2&&!botDia(dia2))){ferr("Dia do envio deve ser de 1 a 31 (ou vazio para não enviar)");return}
-  const botCli={channel:$("fbotchannel").value,time:$("fbottime").value||"09:00",pix:$("fbotpix").value.trim(),
+  const horario=$("fbottime").value||"09:00";
+  const conflito=botHorariosUsados(editing).get(botTimeMin(horario));
+  if(conflito){
+    const livre=botTimeFmt(botProximoLivre(botTimeMin(horario),editing));
+    $("fbottime").value=livre;
+    ferr("Horário "+horario+" já é de "+conflito+". Use "+livre+" — já deixei preenchido, confira e toque em Salvar de novo.");
+    $("fbottime").focus();
+    return;
+  }
+  const botCli={channel:$("fbotchannel").value,time:horario,pix:$("fbotpix").value.trim(),
     caixas:[{id:"vencimento",nome:"Vencimento",dia:botDia(dia1),texto:$("fbottext1").value.trim()},
             {id:"quinto",nome:"5º dia útil",dia:botDia(dia2),texto:$("fbottext2").value.trim()}]};
   let mo=editing&&S.mothers.find(x=>x.id===editing);
@@ -829,7 +859,7 @@ const botConnSave=()=>{try{localStorage.setItem(BOT_CONN_KEY,JSON.stringify(botC
 botConnSave();
 const botBase=()=>{let u=String(botConn.url||"").trim().replace(/\/+$/,"");if(u&&!/^https?:\/\//i.test(u))u="http://"+u;return u};
 function botPayload(){
-  return {app:"REC Control Cliente",versao:21,enviadoEm:new Date().toISOString(),
+  return {app:"REC Control Cliente",versao:22,enviadoEm:new Date().toISOString(),
     config:{enabled:!!(S.bot&&S.bot.enabled)},
     clientes:S.mothers.map(mo=>{
       const pl=plan(mo),i=idxNext(mo),x=i>=0?pl[i]:null;
@@ -872,11 +902,13 @@ function renderBot(){
   $("botUrl").value=botConn.url||"";$("botToken").value=botConn.token||"";
   $("botEnabled").checked=!!(S.bot&&S.bot.enabled);
   renderBotStatus();
+  const contagemHorario={};
+  S.mothers.forEach(mo=>{const t=botCliNorm(mo.bot,mo.due,"","").time;contagemHorario[t]=(contagemHorario[t]||0)+1});
   const rows=S.mothers.slice().sort(byName);
   $("botClients").innerHTML=rows.length?rows.map(mo=>{
     const b=botCliNorm(mo.bot,mo.due,"","");
     const cx=c=>c.nome+": "+(c.dia&&c.texto.trim()?("dia "+String(c.dia).padStart(2,"0")):"não envia");
-    const desc=(!normPhone(mo.phone||"")?"⚠ sem WhatsApp cadastrado":fmtPhone(mo.phone))+" · "+cx(b.caixas[0])+" · "+cx(b.caixas[1])+" · "+(b.time||"09:00")+" · "+botChannelLabel(b.channel)+(String(b.pix||"").trim()?" · Pix cadastrado":" · sem Pix");
+    const desc=(!normPhone(mo.phone||"")?"⚠ sem WhatsApp cadastrado":fmtPhone(mo.phone))+" · "+cx(b.caixas[0])+" · "+cx(b.caixas[1])+ " · "+(b.time||"09:00")+(contagemHorario[b.time]>1?" ⚠ horário duplicado — edite e salve para corrigir":"")+" · "+botChannelLabel(b.channel)+(String(b.pix||"").trim()?" · Pix cadastrado":" · sem Pix");
     return `<div class="bcli"><div class="info2"><b>${esc(mo.name)}${mo.kid?" ("+esc(mo.kid)+")":""}</b><small>${esc(desc)}</small></div><button data-botedit="${mo.id}">✏️ Editar</button></div>`;
   }).join(""):`<div class="hint">Nenhum cliente cadastrado ainda.</div>`;
 }

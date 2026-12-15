@@ -1,1 +1,1 @@
-{"v": 21, "notes": "Bot: duas caixas por cliente - Vencimento e 5o dia util (dia + mensagem de cada uma), repetindo todo mes conforme as parcelas; salvar ja sincroniza"}
+{"v": 22, "notes": "Bot: envio exatamente no horario de cada cliente (segundo 00), sem espera entre mensagens"}

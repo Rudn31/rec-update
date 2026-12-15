@@ -36,9 +36,10 @@ Você escolhe **no Editar de cada cliente** qual canal usar para ele — inclusi
 
 1. **Meu número** — o bot conecta no seu WhatsApp pelo **QR Code**, igual ao
    WhatsApp Web (Aparelhos conectados). Sem custo por mensagem. É uma conexão
-   **não oficial**: envie só para clientes conhecidos, com intervalo entre as
-   mensagens (padrão de 20 a 40 segundos), para reduzir o risco de o WhatsApp
-   limitar ou bloquear o seu número.
+   **não oficial**: envie só para clientes conhecidos. O envio é **na hora
+   exata** de cada cliente, sem intervalo entre mensagens (padrão); no painel
+   dá para colocar intervalo, mas aí os próximos do mesmo minuto atrasam —
+   em troca, diminui o risco de o WhatsApp limitar ou bloquear o seu número.
 2. **WhatsApp oficial (Meta Cloud API)** — número comercial na plataforma da
    Meta. Para cobrança fora da janela de 24 horas usa um **template aprovado**
    pela Meta (modelo de mensagem). A Meta pode cobrar por conversa.
@@ -63,11 +64,24 @@ mandar duas vezes — fica registrado no histórico do painel.
 - **Anti-duplicado:** cada caixa envia **uma vez por parcela** — a mesma
   mensagem não sai duas vezes para o mesmo cliente/parcela/caixa, mesmo
   reiniciando o servidor.
-- Se o servidor estava desligado na hora programada, ele envia **no mesmo dia
-  até as 20h** (depois disso, só na próxima programação).
+- Se o servidor estava desligado na hora programada, ele envia **ao voltar, no
+  mesmo dia até as 20h** (depois disso, só na próxima programação), e o
+  histórico marca que foi **recuperação**, com o atraso.
 - Todos os horários são do fuso **America/Sao_Paulo** (horário de Brasília).
-- O servidor confere quem deve receber a cada 30 segundos e envia em fila,
-  um cliente de cada vez, com intervalo entre as mensagens.
+- **Hora exata:** o bot dispara **no segundo 00 do horário de cada cliente**
+  (quem está 10:15 recebe 10:15; quem está 10:20 recebe 10:20), sem espera
+  entre mensagens. No **histórico** do painel dá para conferir o **horário
+  programado x horário real** de cada envio, com os segundos.
+- **Horário único por cliente — sempre um minuto diferente do outro:** o
+  aplicativo **não deixa salvar** dois clientes com o mesmo horário. Se
+  tentar, ele avisa de quem é aquele horário e já preenche o **próximo
+  minuto livre** (ex.: "Horário 10:15 já é de Fulana. Use 10:16.") para você
+  conferir e salvar de novo. Cliente novo já abre com o próximo horário
+  livre sugerido. Na lista da aba Bot, horário duplicado antigo aparece
+  sinalizado com ⚠ — é só editar e salvar que corrige.
+- Se mesmo assim chegarem horários iguais ao servidor (aplicativo antigo),
+  ele **espaça um por minuto** na ordem (primeiro na hora, próximo +1min,
+  etc.) em vez de mandar todos juntos, e registra no histórico.
 - Ao tocar em **Salvar** no cliente, o aplicativo **sincroniza com o bot na
   hora** e a programação já começa a valer (se estiver sem internet, salva no
   aparelho e sincroniza depois). Se o dia/horário de hoje já passou, vale a
@@ -120,7 +134,7 @@ Os links de download sempre levam à versão mais recente do aplicativo.
    **não dá para ler o QR na tela do próprio celular**.
 3. **Seu celular com o WhatsApp** do número que vai enviar as mensagens
    (para o canal "meu número").
-4. **O aplicativo REC Control Cliente atualizado** (v21 ou mais nova) com os
+4. **O aplicativo REC Control Cliente atualizado** (v22 ou mais nova) com os
    clientes cadastrados.
 5. Se for usar o **WhatsApp oficial**: conta na Meta com número comercial,
    **Phone Number ID** e **token de acesso** da Meta (passo 7.2).
@@ -321,8 +335,10 @@ Observações:
   painel mostrar uma sessão antiga travada, use o botão de
   **desconectar/limpar sessão** no painel e leia o QR de novo.
 - Risco do número pessoal: é conexão não oficial. Envie só para clientes
-  conhecidos, mantenha o intervalo entre mensagens (20–40 segundos) e não
-  use para propaganda em massa, para reduzir risco de limitação/bloqueio.
+  conhecidos e não use para propaganda em massa. O padrão é **hora exata,
+  sem intervalo**; se quiser reduzir o risco de limitação/bloqueio, dá para
+  colocar intervalo entre envios no painel do bot — sabendo que os próximos
+  clientes do mesmo minuto vão atrasar esse tanto.
 
 ### 7.2 WhatsApp oficial (Meta)
 
@@ -361,7 +377,7 @@ Só precisa desta parte se for usar o canal oficial.
 
 ### 8.1 Atualizar o aplicativo
 
-O bot funciona com o aplicativo **v21 ou mais novo**.
+O bot funciona com o aplicativo **v22 ou mais novo** (hora exata e horário único por cliente).
 
 1. Faça **backup** antes: no aplicativo, botão **Backup** → baixar o arquivo
    `.json` e guardar (WhatsApp, e-mail ou nuvem).
@@ -431,8 +447,12 @@ cliente (também dá pelo cadastro normal do cliente). Na tela de Editar:
    sua. Na lista aparece "Pix cadastrado" ou "sem Pix".
 3. **Enviar por:** meu número (QR Code) / WhatsApp oficial (Meta) / meu
    número com oficial de reserva / oficial com meu número de reserva.
-4. **Horário:** a hora do envio das duas caixas dele (ex.: 09:30). Evite
-   madrugada.
+4. **Horário:** a hora exata do envio das duas caixas dele (ex.: 09:30 — o
+   bot dispara no segundo 00, 09:30:00). **Cada cliente tem um horário só
+   dele, sempre um minuto diferente do outro:** se o horário já for de outro
+   cliente, o aplicativo não salva, avisa de quem é e já preenche o próximo
+   minuto livre para você conferir e salvar de novo. Cliente novo já abre
+   com o próximo horário livre sugerido. Evite madrugada.
 5. **Caixa "Vencimento"** (primeira mensagem):
    - **Dia do envio:** o dia do mês em que ela sai (ex.: **01**).
    - **Mensagem do Vencimento:** o texto só dele para essa caixa.
@@ -481,8 +501,11 @@ Para um cliente **não receber nada**: deixe as duas caixas vazias, tire o
 WhatsApp do cadastro dele, ou ele responde **PARAR** no WhatsApp (opt-out,
 reativável no painel do bot).
 
-No **painel do bot**, as **próximas mensagens programadas** e o **histórico**
-mostram qual caixa é (Vencimento ou 5º dia útil) e qual parcela.
+No **painel do bot**, as **próximas mensagens programadas** mostram data e
+hora exatas (com segundos), qual caixa é (Vencimento ou 5º dia útil) e qual
+parcela. O **histórico** mostra o **horário programado x horário real** de
+cada envio ("na hora ✓" ou o atraso em segundos; se o servidor estava fora,
+marca recuperação).
 
 ---
 
@@ -604,9 +627,13 @@ do horário do envio.
 ### Risco de bloqueio do número pessoal
 
 O canal "meu número" é conexão não oficial. Para reduzir o risco: envie só
-para clientes conhecidos (mães dos alunos), mantenha o intervalo de 20–40
-segundos entre mensagens, não mande propaganda em massa e respeite quem
-responder PARAR. Se o volume crescer muito, prefira o canal oficial.
+para clientes conhecidos (mães dos alunos), não mande propaganda em massa e
+respeite quem responder PARAR. O padrão é **hora exata, sem intervalo entre
+mensagens**; no painel do bot dá para colocar intervalo (mínimo/máximo em
+segundos), mas os próximos clientes do mesmo minuto pelo seu número atrasam
+esse tanto. Como cada cliente tem um horário único, um minuto diferente do
+outro, o envio já sai naturalmente espaçado. Se o volume crescer muito,
+prefira o canal oficial.
 
 ---
 
@@ -651,12 +678,12 @@ Marque um por um; só ative para os clientes com tudo conferido:
 - [ ] Meu número: QR lido e painel mostrando **"Conectado"** (se for usar)
 - [ ] Oficial: Phone Number ID + token salvos e template
       `cobranca_mensalidade` aprovado (se for usar)
-- [ ] Aplicativo atualizado (v21+) e backup `.json` feito
+- [ ] Aplicativo atualizado (v22+) e backup `.json` feito
 - [ ] Aba Bot do app com `https://bot.recnetvpn.com` + token e
       **Sincronizar agora** funcionando
 - [ ] WhatsApp com DDD preenchido em todos os clientes que devem receber
 - [ ] Servidor do bot atualizado (instalador rerodado na VPS — seção 4.4)
-- [ ] Cada cliente com canal, horário e as duas caixas (Vencimento e 5º dia útil: dia + mensagem) conferidos no Editar, e Pix dele
+- [ ] Cada cliente com canal, **horário único (um minuto diferente do outro)** e as duas caixas (Vencimento e 5º dia útil: dia + mensagem) conferidos no Editar, e Pix dele — sem ⚠ de horário duplicado na aba Bot
 - [ ] **Envio de teste para o seu próprio número** recebido nos canais que
       vai usar
 - [ ] Próximas programações conferidas no painel do bot
