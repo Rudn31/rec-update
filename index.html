@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<script>window.__skip=0;var APPVER=19;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);if(_o.v>APPVER&&_o.h){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}}}catch(e){}</script>
+<script>window.__skip=0;var APPVER=20;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);if(_o.v>APPVER&&_o.h){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}}}catch(e){}</script>
 
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6f5c">
@@ -197,16 +197,12 @@ select.in{appearance:auto}
         <option value="atrasados">Só atrasados (já venceu)</option>
       </select></div>
     </div>
-    <label for="botPix">Chave Pix (opcional, entra no lugar de {pix})</label>
-    <input class="in" id="botPix" placeholder="Sua chave Pix" autocomplete="off">
-    <label for="botText">Texto da mensagem</label>
-    <textarea class="in" id="botText"></textarea>
-    <div class="hint">Variáveis: {nome} {aluno} {valor} {vencimento} {parcela} {pix}. Quem já pagou a parcela não recebe.</div>
+    <div class="hint">O <b>texto da mensagem</b> e a <b>chave Pix</b> são individuais de cada cliente: toque em <b>Editar</b> no cliente, na Programação individual abaixo. Quem já pagou a parcela não recebe.</div>
     <button class="btn" id="botSaveCfg">Salvar programação de todos</button>
   </div>
   <div class="botcard">
     <h3>Programação individual</h3>
-    <div class="hint">Toque em Editar para deixar um cliente sem mensagem ou com regra, horário, canal e texto só dele.</div>
+    <div class="hint">Toque em Editar para definir o texto e a chave Pix de cada cliente, deixar um cliente sem mensagem ou com regra, horário e canal só dele.</div>
     <div id="botClients" style="margin-top:8px"></div>
   </div>
 </div>
@@ -235,6 +231,11 @@ select.in{appearance:auto}
       <option value="off">Não enviar para este cliente</option>
       <option value="custom">Programação só dele(a)</option>
     </select>
+    <label for="fbotpix">Chave Pix deste cliente (opcional, entra no lugar de {pix})</label>
+    <input class="in" id="fbotpix" placeholder="Chave Pix só deste cliente" autocomplete="off">
+    <label for="fbottext">Texto da mensagem deste cliente</label>
+    <textarea class="in" id="fbottext" rows="4" style="font-family:inherit" placeholder="Olá, {nome}..."></textarea>
+    <div class="hint">Variáveis: {nome} {aluno} {valor} {vencimento} {parcela} {pix}. Este texto e esta chave Pix valem só para este cliente, mesmo usando a programação de todos.</div>
     <div id="fbotcustom" style="display:none">
       <label for="fbotchannel">Enviar por</label>
       <select class="in" id="fbotchannel">
@@ -255,8 +256,6 @@ select.in{appearance:auto}
         <div><label for="fbotfixed">Dia fixo (1 a 31)</label><input class="in" id="fbotfixed" type="number" inputmode="numeric" min="1" max="31"></div>
       </div>
       <label for="fbottime">Horário</label><input class="in" id="fbottime" type="time">
-      <label for="fbottext">Texto só dele(a) — vazio usa o texto de todos</label>
-      <textarea class="in" id="fbottext" rows="4" style="font-family:inherit" placeholder="Olá, {nome}..."></textarea>
     </div>
     <label for="fval">Valor da mensalidade (R$) — repete em cada parcela</label><input class="in" id="fval" inputmode="decimal" placeholder="0,00">
     <div class="two"><div><label for="fdue">Dia do vencimento</label><input class="in" id="fdue" type="number" inputmode="numeric" min="1" max="31" placeholder="10"></div>
@@ -338,8 +337,8 @@ const now=new Date();
 const mkey=(y,m)=>y+"-"+String(m+1).padStart(2,"0");
 let cur={y:now.getFullYear(),m:now.getMonth()};
 const BOT_TEXT_PADRAO="Olá, {nome}! Passando para lembrar da mensalidade de {aluno}: {valor}, com vencimento em {vencimento} (parcela {parcela}). Qualquer dúvida, estou à disposição. Obrigado!";
-const botCfgPadrao=()=>({enabled:false,channel:"meu",ruleType:"antes",ruleDays:2,fixedDay:10,time:"09:00",audience:"aberto",text:BOT_TEXT_PADRAO,pix:""});
-const botCliPadrao=()=>({mode:"padrao",channel:"meu",ruleType:"antes",ruleDays:2,fixedDay:10,time:"09:00",text:""});
+const botCfgPadrao=()=>({enabled:false,channel:"meu",ruleType:"antes",ruleDays:2,fixedDay:10,time:"09:00",audience:"aberto"});
+const botCliPadrao=()=>({mode:"padrao",channel:"meu",ruleType:"antes",ruleDays:2,fixedDay:10,time:"09:00",text:BOT_TEXT_PADRAO,pix:""});
 let S={mothers:[],pay:{},van:{fuel:[],docs:[],maint:[]},bot:botCfgPadrao()};
 let filter="todos",query="",editing=null,fM="",fP=[];
 let prevV=0,ref=null,saveT=null,pendDel=null,pendT=null;
@@ -396,8 +395,14 @@ function genParcels(mo,y,m,vals){
 /* converte dados antigos (parcelas por mês) para um parcelamento único por aluno */
 function migrate(st){
   st.pay=st.pay||{};
-  st.bot=Object.assign(botCfgPadrao(),st.bot||{});
-  (st.mothers||[]).forEach(mo=>{if(typeof mo.phone!=="string")mo.phone=mo.phone?String(mo.phone):"";mo.bot=Object.assign(botCliPadrao(),mo.bot||{})});
+  const legadoTexto=st.bot&&typeof st.bot.text==="string"&&st.bot.text.trim()?st.bot.text.trim():"";
+  const legadoPix=st.bot&&typeof st.bot.pix==="string"?st.bot.pix.trim():"";
+  st.bot=Object.assign(botCfgPadrao(),st.bot||{});delete st.bot.text;delete st.bot.pix;
+  (st.mothers||[]).forEach(mo=>{if(typeof mo.phone!=="string")mo.phone=mo.phone?String(mo.phone):"";
+    const tinhaPix=mo.bot&&typeof mo.bot.pix==="string";
+    mo.bot=Object.assign(botCliPadrao(),mo.bot||{});
+    if(!String(mo.bot.text||"").trim())mo.bot.text=legadoTexto||BOT_TEXT_PADRAO;
+    if(!tinhaPix)mo.bot.pix=legadoPix;});
   st.van=st.van||{};["fuel","docs","maint"].forEach(k=>{if(!Array.isArray(st.van[k]))st.van[k]=[]});
   const keys=Object.keys(st.pay).sort();
   st.mothers.forEach(mo=>{
@@ -516,7 +521,7 @@ function openForm(id){
   const bc=Object.assign(botCliPadrao(),mo?mo.bot:{});
   $("fbotmode").value=bc.mode;$("fbotchannel").value=bc.channel;$("fbotrule").value=bc.ruleType;
   $("fbotdays").value=bc.ruleDays;$("fbotfixed").value=bc.fixedDay;$("fbottime").value=bc.time||"09:00";
-  $("fbottext").value=bc.text||"";$("fbotcustom").style.display=bc.mode==="custom"?"block":"none";
+  $("fbotpix").value=bc.pix||"";$("fbottext").value=bc.text||BOT_TEXT_PADRAO;$("fbotcustom").style.display=bc.mode==="custom"?"block":"none";
   $("fval").value=mo?String(mo.value).replace(".",","):"";
   prevV=mo?mo.value:0;$("fdue").value=mo?(mo.due||10):10;$("fn").value=mo?nOf(mo):1;
   fM=mo?(mo.method||""):"";
@@ -541,7 +546,7 @@ function saveForm2(){
   if(phoneRaw&&(phoneDig.length<10||phoneDig.length>13)){ferr("WhatsApp inválido: informe DDD + número");return}
   const botCli={mode:$("fbotmode").value,channel:$("fbotchannel").value,ruleType:$("fbotrule").value,
     ruleDays:clampInt($("fbotdays").value,0,30,2),fixedDay:clampInt($("fbotfixed").value,1,31,10),
-    time:$("fbottime").value||"09:00",text:$("fbottext").value.trim()};
+    time:$("fbottime").value||"09:00",pix:$("fbotpix").value.trim(),text:$("fbottext").value.trim()||BOT_TEXT_PADRAO};
   let mo=editing&&S.mothers.find(x=>x.id===editing);
   if(mo){mo.name=name;mo.kid=$("fkid").value.trim();mo.phone=phoneRaw;mo.bot=botCli;mo.value=value;mo.method=fM;mo.due=due;mo.n=n}
   else{mo={id:"m"+Date.now().toString(36)+Math.random().toString(36).slice(2,5),name,kid:$("fkid").value.trim(),phone:phoneRaw,bot:botCli,value,method:fM,due,n};S.mothers.push(mo)}
@@ -830,14 +835,25 @@ try{botConn=Object.assign(botConn,JSON.parse(localStorage.getItem(BOT_CONN_KEY)|
 const botConnSave=()=>{try{localStorage.setItem(BOT_CONN_KEY,JSON.stringify(botConn))}catch(e){}};
 const botBase=()=>{let u=String(botConn.url||"").trim().replace(/\/+$/,"");if(u&&!/^https?:\/\//i.test(u))u="http://"+u;return u};
 function botPayload(){
-  return {app:"REC Control Cliente",versao:19,enviadoEm:new Date().toISOString(),
-    config:Object.assign(botCfgPadrao(),S.bot||{}),
+  const geral=Object.assign(botCfgPadrao(),S.bot||{});
+  return {app:"REC Control Cliente",versao:20,enviadoEm:new Date().toISOString(),
+    /* text/pix no config sao so reserva p/ servidor antigo nao quebrar; o que vale e o de cada cliente */
+    config:Object.assign({},geral,{text:BOT_TEXT_PADRAO,pix:""}),
     clientes:S.mothers.map(mo=>{
       const pl=plan(mo),i=idxNext(mo),x=i>=0?pl[i]:null;
+      const b=Object.assign(botCliPadrao(),mo.bot||{});
+      const textoCli=String(b.text||"").trim()||BOT_TEXT_PADRAO,pixCli=String(b.pix||"").trim();
+      /* cliente na regra de todos vai como "custom" com dia/horario/canal de todos e texto/pix dele:
+         assim ate o servidor antigo (que so lia texto individual no custom) envia o texto certo */
+      const botEfetivo=b.mode==="off"?Object.assign({},b,{text:textoCli,pix:pixCli})
+        :{mode:"custom",channel:b.mode==="custom"?b.channel:geral.channel,
+          ruleType:b.mode==="custom"?b.ruleType:geral.ruleType,ruleDays:b.mode==="custom"?b.ruleDays:geral.ruleDays,
+          fixedDay:b.mode==="custom"?b.fixedDay:geral.fixedDay,time:b.mode==="custom"?b.time:geral.time,
+          text:textoCli.split("{pix}").join(pixCli),pix:pixCli};
       return {id:mo.id,nome:mo.name||"",aluno:mo.kid||"",telefone:normPhone(mo.phone||""),
         situacao:!x?"pago":(x.d<today()?"atrasado":"pendente"),
         parcela:x?{numero:i+1,total:pl.length,vencimento:x.d,valor:Math.round((x.v-x.a)*100)/100,valorParcela:x.v}:null,
-        bot:Object.assign(botCliPadrao(),mo.bot||{})};
+        bot:botEfetivo};
     })};
 }
 let botSyncBusy=false,botSyncT=null;
@@ -871,12 +887,12 @@ function renderBot(){
   const c=Object.assign(botCfgPadrao(),S.bot||{});
   $("botEnabled").checked=!!c.enabled;$("botChannel").value=c.channel;$("botRuleType").value=c.ruleType;
   $("botRuleDays").value=c.ruleDays;$("botFixedDay").value=c.fixedDay;$("botTime").value=c.time||"09:00";
-  $("botAudience").value=c.audience;$("botPix").value=c.pix||"";$("botText").value=c.text||"";
+  $("botAudience").value=c.audience;
   renderBotStatus();
   const rows=S.mothers.slice().sort(byName);
   $("botClients").innerHTML=rows.length?rows.map(mo=>{
     const b=Object.assign(botCliPadrao(),mo.bot||{});
-    const desc=!normPhone(mo.phone||"")?"⚠ sem WhatsApp cadastrado":b.mode==="off"?"🚫 não recebe mensagem":b.mode==="custom"?("só dele(a): "+botRuleLabel(b)+" às "+(b.time||"09:00")+" · "+botChannelLabel(b.channel)):("programação de todos · "+fmtPhone(mo.phone));
+    const desc=(!normPhone(mo.phone||"")?"⚠ sem WhatsApp cadastrado":b.mode==="off"?"🚫 não recebe mensagem":b.mode==="custom"?("só dele(a): "+botRuleLabel(b)+" às "+(b.time||"09:00")+" · "+botChannelLabel(b.channel)):("programação de todos · "+fmtPhone(mo.phone)))+(String(b.pix||"").trim()?" · Pix cadastrado":" · sem Pix");
     return `<div class="bcli"><div class="info2"><b>${esc(mo.name)}${mo.kid?" ("+esc(mo.kid)+")":""}</b><small>${esc(desc)}</small></div><button data-botedit="${mo.id}">✏️ Editar</button></div>`;
   }).join(""):`<div class="hint">Nenhum cliente cadastrado ainda.</div>`;
 }
@@ -886,8 +902,7 @@ $("botSync").onclick=()=>{botConn.url=$("botUrl").value.trim();botConn.token=$("
 $("botSaveCfg").onclick=()=>{
   S.bot={enabled:$("botEnabled").checked,channel:$("botChannel").value,ruleType:$("botRuleType").value,
     ruleDays:clampInt($("botRuleDays").value,0,30,2),fixedDay:clampInt($("botFixedDay").value,1,31,10),
-    time:$("botTime").value||"09:00",audience:$("botAudience").value,pix:$("botPix").value.trim(),
-    text:$("botText").value.trim()||BOT_TEXT_PADRAO};
+    time:$("botTime").value||"09:00",audience:$("botAudience").value};
   persist();toast("Programação salva ✓");botSync(false);
 };
 

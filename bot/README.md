@@ -47,8 +47,9 @@ do WhatsApp e histórico (dados em `/var/lib/rec-bot`).
    da Meta, crie e aprove o template abaixo e cadastre o webhook que o painel
    mostra (`/webhook/meta` + verify token).
 4. No **aplicativo** → aba **Bot**: cole o endereço do servidor e o token,
-   toque em **Sincronizar agora**, programe a regra de todos (ou a individual
-   de cada cliente, no cadastro dele), ative o envio automático e salve.
+   toque em **Sincronizar agora**, programe a regra de todos (dia/horário/canal)
+   e, no **Editar** de cada cliente na Programação individual, o **texto e a
+   chave Pix dele**, ative o envio automático e salve.
 5. Preencha o **WhatsApp com DDD** de cada cliente no cadastro.
 6. Faça um **envio de teste para o seu próprio número** no painel do bot.
 

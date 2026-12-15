@@ -67,9 +67,16 @@ function clampDay(y, m, day) { const last = new Date(Date.UTC(y, m, 0)).getUTCDa
 function configEfetiva(cliente, geral) {
   const b = cliente.bot || {};
   if (b.mode === 'off') return null;
-  if (b.mode === 'custom') return Object.assign({}, geral, { channel: b.channel, ruleType: b.ruleType, ruleDays: b.ruleDays, fixedDay: b.fixedDay, time: b.time, text: b.text || geral.text });
-  return geral;
+  // texto e Pix sao individuais do cliente (app v20+); geral.text/geral.pix sao reserva p/ payload antigo (v19)
+  const texto = b.text || geral.text;
+  const pix = typeof b.pix === 'string' ? b.pix : (geral.pix || '');
+  if (b.mode === 'custom') return Object.assign({}, geral, { channel: b.channel, ruleType: b.ruleType, ruleDays: b.ruleDays, fixedDay: b.fixedDay, time: b.time, text: texto, pix });
+  return Object.assign({}, geral, { text: texto, pix });
 }
+const pixDoCliente = (cliente, geral) => {
+  const b = (cliente && cliente.bot) || {};
+  return typeof b.pix === 'string' ? b.pix : ((geral && geral.pix) || '');
+};
 function dataEnvio(cfg, vencimento) {
   if (!vencimento) return null;
   if (cfg.ruleType === 'nodia') return vencimento;
@@ -83,7 +90,7 @@ function renderText(texto, cliente, geral) {
     nome: cliente.nome || '', aluno: cliente.aluno || cliente.nome || '',
     valor: brl(p.valor), vencimento: fmtData(p.vencimento),
     parcela: p.numero ? (p.total > 1 ? `${p.numero}/${p.total}` : String(p.numero)) : '',
-    pix: (geral && geral.pix) || '',
+    pix: pixDoCliente(cliente, geral),
   };
   return String(texto || '').replace(/\{(nome|aluno|valor|vencimento|parcela|pix)\}/g, (m, k) => vars[k]);
 }
@@ -184,7 +191,7 @@ async function enviarMeuNumero(telefone, texto) {
 function metaConfigurado() { return !!(S.meta.phoneNumberId && S.meta.token); }
 function buildTemplatePayload(telefone, cliente, geral) {
   const p = cliente.parcela || {};
-  const valores = { nome: cliente.nome || '', aluno: cliente.aluno || cliente.nome || '', valor: brl(p.valor), vencimento: fmtData(p.vencimento), parcela: p.numero ? String(p.numero) : '', pix: (geral && geral.pix) || '' };
+  const valores = { nome: cliente.nome || '', aluno: cliente.aluno || cliente.nome || '', valor: brl(p.valor), vencimento: fmtData(p.vencimento), parcela: p.numero ? String(p.numero) : '', pix: pixDoCliente(cliente, geral) };
   return {
     messaging_product: 'whatsapp', to: normPhone(telefone), type: 'template',
     template: {
