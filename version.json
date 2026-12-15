@@ -1,1 +1,1 @@
-{"v": 20, "notes": "Bot: texto da mensagem e chave Pix individuais de cada cliente (Editar na Programacao individual)"}
+{"v": 21, "notes": "Bot: duas caixas por cliente - Vencimento e 5o dia util (dia + mensagem de cada uma), repetindo todo mes conforme as parcelas; salvar ja sincroniza"}

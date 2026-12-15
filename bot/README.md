@@ -16,13 +16,23 @@ do REC Control Cliente**, do começo ao fim, sem precisar de ajuda. Serve para:
 ## 1. O que é o bot e como ele funciona
 
 O bot envia sozinho a mensagem de mensalidade para o WhatsApp de cada cliente
-(mãe), no **dia e horário programados no aplicativo** REC Control Cliente.
-Você programa uma vez e ele trabalha sozinho na VPS, mesmo com o aplicativo
-fechado e o celular desligado.
+(mãe). **Cada cliente tem duas caixas de mensagem só dele** no aplicativo
+REC Control Cliente:
+
+1. **Caixa "Vencimento"** — você escolhe o **dia do mês** do primeiro envio
+   (ex.: dia **01**) e escreve a **mensagem** dessa caixa.
+2. **Caixa "5º dia útil"** — você escolhe o **dia do mês** do segundo envio
+   (ex.: dia **08**) e escreve a **mensagem** dessa caixa (pode ser outra).
+
+As duas caixas **repetem todo mês, conforme a quantidade de parcelas** do
+cliente: cada caixa envia uma vez por mês, para a parcela daquele mês, só se
+ela estiver em aberto. Acabaram as parcelas, para de enviar. Você programa
+uma vez e ele trabalha sozinho na VPS, mesmo com o aplicativo fechado e o
+celular desligado.
 
 ### Os dois canais de envio
 
-Você escolhe no aplicativo qual canal usar — inclusive um como **reserva** do outro:
+Você escolhe **no Editar de cada cliente** qual canal usar para ele — inclusive um como **reserva** do outro:
 
 1. **Meu número** — o bot conecta no seu WhatsApp pelo **QR Code**, igual ao
    WhatsApp Web (Aparelhos conectados). Sem custo por mensagem. É uma conexão
@@ -40,19 +50,29 @@ mandar duas vezes — fica registrado no histórico do painel.
 
 ### Regras que o bot já respeita sozinho
 
-- **Quem já pagou a parcela não recebe** cobrança.
+- **Quem já pagou a parcela daquele mês não recebe** nenhuma das duas
+  mensagens daquele mês.
+- **Dia vazio ou mensagem vazia** numa caixa = aquela caixa **não envia**
+  (dá para usar só uma caixa, se quiser).
+- Dia **29, 30 ou 31** em mês curto cai no **último dia do mês**
+  (ex.: dia 31 em fevereiro envia dia 28).
+- Na aba Bot existe só a **chave geral "Bot ativado"**: ativado, valem as
+  duas caixas de todos os clientes; pausado, **nada envia** para ninguém.
 - Cliente que responder **PARAR** sai da lista e não recebe mais (dá para
   reativar no painel do bot, na parte de opt-outs).
-- **Anti-duplicado:** a mesma cobrança não é enviada duas vezes para o mesmo
-  cliente.
+- **Anti-duplicado:** cada caixa envia **uma vez por parcela** — a mesma
+  mensagem não sai duas vezes para o mesmo cliente/parcela/caixa, mesmo
+  reiniciando o servidor.
 - Se o servidor estava desligado na hora programada, ele envia **no mesmo dia
   até as 20h** (depois disso, só na próxima programação).
 - Todos os horários são do fuso **America/Sao_Paulo** (horário de Brasília).
 - O servidor confere quem deve receber a cada 30 segundos e envia em fila,
   um cliente de cada vez, com intervalo entre as mensagens.
-- O aplicativo sincroniza clientes, próxima parcela em aberto e programação
-  com o servidor ao salvar dados e no botão **Sincronizar agora**. O endereço
-  e o token ficam só no aparelho, fora do backup do app.
+- Ao tocar em **Salvar** no cliente, o aplicativo **sincroniza com o bot na
+  hora** e a programação já começa a valer (se estiver sem internet, salva no
+  aparelho e sincroniza depois). Se o dia/horário de hoje já passou, vale a
+  partir do próximo mês/parcela. O endereço e o token ficam só no aparelho,
+  fora do backup do app.
 
 ### Onde fica cada coisa
 
@@ -100,7 +120,7 @@ Os links de download sempre levam à versão mais recente do aplicativo.
    **não dá para ler o QR na tela do próprio celular**.
 3. **Seu celular com o WhatsApp** do número que vai enviar as mensagens
    (para o canal "meu número").
-4. **O aplicativo REC Control Cliente atualizado** (v20 ou mais nova) com os
+4. **O aplicativo REC Control Cliente atualizado** (v21 ou mais nova) com os
    clientes cadastrados.
 5. Se for usar o **WhatsApp oficial**: conta na Meta com número comercial,
    **Phone Number ID** e **token de acesso** da Meta (passo 7.2).
@@ -341,7 +361,7 @@ Só precisa desta parte se for usar o canal oficial.
 
 ### 8.1 Atualizar o aplicativo
 
-O bot funciona com o aplicativo **v20 ou mais novo**.
+O bot funciona com o aplicativo **v21 ou mais novo**.
 
 1. Faça **backup** antes: no aplicativo, botão **Backup** → baixar o arquivo
    `.json` e guardar (WhatsApp, e-mail ou nuvem).
@@ -354,10 +374,13 @@ O bot funciona com o aplicativo **v20 ou mais novo**.
 ### 8.2 Colar endereço e token e sincronizar
 
 1. Abra o aplicativo e toque na aba **🤖 Bot**.
-2. No campo do **endereço do servidor**, cole exatamente:
-   `https://bot.recnetvpn.com`
-3. No campo do **token**, cole o **token do app** que você anotou no fim da
-   instalação (se esqueceu: `sudo cat /etc/rec-bot.env` na VPS).
+2. O campo do **endereço do servidor** já vem preenchido com
+   `https://bot.recnetvpn.com` (se estiver o IP antigo `:8898`, o aplicativo
+   troca sozinho para esse endereço).
+3. No campo do **token** (fica oculto, como senha; botão **Mostrar token**
+   para conferir), cole o **token do app** que você anotou no fim da
+   instalação (se esqueceu: `sudo cat /etc/rec-bot.env` na VPS). Nunca mande
+   foto do token para ninguém.
 4. Toque em **Sincronizar agora**.
 5. Deve aparecer o status da sincronização como feita (data/hora da última
    sincronização). Se der erro, confira endereço e token sem espaços no
@@ -371,63 +394,95 @@ O bot funciona com o aplicativo **v20 ou mais novo**.
 Sem telefone cadastrado, o cliente **não recebe** mensagem.
 
 1. No aplicativo, abra o cadastro de cada cliente/mãe (ou toque em **Editar**
-   na lista **Programação individual** da aba Bot).
+   na lista **Mensagens de cada cliente** da aba Bot).
 2. Preencha o campo **WhatsApp com DDD** (ex.: `15 99701-6696`).
 3. Salve. Repita para todos os clientes.
-4. Na lista **Programação individual** da aba Bot, quem estiver sem telefone
+4. Na lista **Mensagens de cada cliente** da aba Bot, quem estiver sem telefone
    aparece como **"sem WhatsApp cadastrado"** — confira até não sobrar nenhum
    cliente que deve receber.
 
 ---
 
-## 9. Programar as mensagens
+## 9. Programar as mensagens (as duas caixas de cada cliente)
 
-### 9.1 Programação para todos
+### 9.1 A chave geral: Bot ativado / pausado
 
-Na aba **Bot** do aplicativo, na parte da **programação para todos**:
+Na aba **🤖 Bot** do aplicativo, a parte **"Bot ativado / pausado"** é só a
+chave geral:
 
-1. **Ativar/pausar** o envio automático.
-2. **Canal:** meu número / oficial / meu número com oficial de reserva /
-   oficial com meu número de reserva.
-3. **Regra do dia:** quantos dias **antes** do vencimento, **no dia**, quantos
-   dias **depois** — ou um **dia fixo do mês** (ex.: todo dia 10). Se o dia
-   fixo for 31 e o mês tiver 30 dias (ou fevereiro), o bot ajusta para o
-   último dia do mês.
-4. **Horário** do envio (ex.: 9h). Evite horário de madrugada.
-5. **Público:** só pendentes / só atrasados / todos com parcela em aberto.
-   Quem já pagou integral não recebe; quem pagou parcial recebe pelo valor
-   que falta.
-6. Toque em **Salvar programação de todos**.
-7. Toque em **Sincronizar agora** para mandar a programação para o servidor.
+1. Marque **Bot ativado** para as duas caixas de **todos** os clientes
+   valerem.
+2. Desmarque para **pausar tudo** (nada envia para ninguém, sem apagar
+   nenhuma programação).
+3. Toque em **Salvar**.
 
-### 9.2 Programação individual de cada cliente
+Não existe mais "programação para todos" com dia/horário/canal iguais para
+todo mundo, nem o seletor "Mensagem do bot para este cliente / Programação
+só dele(a)": **dia, horário, canal e mensagens são de cada cliente**, nas
+duas caixas abaixo.
 
-Cada cliente pode ter a programação dele, que **vence** a programação de
-todos. Na aba **Bot**, lista **Programação individual**, toque em **Editar**
-no cliente:
+### 9.2 Editar o cliente: WhatsApp, Pix, canal, horário e as duas caixas
 
-1. Escolha: **usar padrão** (segue a programação de todos), **não enviar**
-   (esse cliente nunca recebe) ou **personalizado** (regra de dia, horário e
-   canal só dele).
-2. **Chave Pix deste cliente:** a chave Pix **dele** — cada cliente tem a sua.
-   Na lista aparece "Pix cadastrado" ou "sem Pix".
-3. **Texto da mensagem deste cliente:** o texto **dele** — cada cliente tem o
-   seu. Já vem preenchido com o texto padrão; ajuste como quiser. O texto e a
-   chave Pix individuais valem **mesmo se o cliente usar a programação de
-   todos** para dia/horário/canal. Salvar um cliente **não altera** os outros.
-4. Use as **variáveis** no texto — o bot troca sozinho na hora de enviar:
-   - `{nome}` — nome da mãe/cliente
-   - `{aluno}` — nome do aluno
-   - `{valor}` — valor da parcela (ou o que falta pagar)
-   - `{vencimento}` — data de vencimento
-   - `{parcela}` — número da parcela
-   - `{pix}` — chave Pix daquele cliente
-   - Exemplo de texto:
-     `Olá, {nome}! Passando para lembrar da mensalidade de {aluno}: {valor}, com vencimento em {vencimento} (parcela {parcela}). Chave Pix: {pix}. Qualquer dúvida, estou à disposição. Obrigado!`
-5. Salve o cliente e toque em **Sincronizar agora** na aba Bot.
+Na aba **Bot**, lista **Mensagens de cada cliente**, toque em **Editar** no
+cliente (também dá pelo cadastro normal do cliente). Na tela de Editar:
 
-Cliente novo já nasce com o texto padrão preenchido e Pix vazio: é só
-preencher telefone e Pix dele no Editar.
+1. **WhatsApp com DDD:** o número dele, para onde as mensagens vão.
+2. **Chave Pix deste cliente:** a chave Pix **dele** — cada cliente tem a
+   sua. Na lista aparece "Pix cadastrado" ou "sem Pix".
+3. **Enviar por:** meu número (QR Code) / WhatsApp oficial (Meta) / meu
+   número com oficial de reserva / oficial com meu número de reserva.
+4. **Horário:** a hora do envio das duas caixas dele (ex.: 09:30). Evite
+   madrugada.
+5. **Caixa "Vencimento"** (primeira mensagem):
+   - **Dia do envio:** o dia do mês em que ela sai (ex.: **01**).
+   - **Mensagem do Vencimento:** o texto só dele para essa caixa.
+6. **Caixa "5º dia útil"** (segunda mensagem):
+   - **Dia do envio:** o dia do mês em que ela sai (ex.: **08**).
+   - **Mensagem do 5º dia útil:** o texto só dele para essa caixa — pode ser
+     diferente do da primeira (ex.: um lembrete mais firme).
+7. Toque em **Salvar**. Ao salvar, o aplicativo **sincroniza com o bot na
+   hora** e já começa a valer — aparece "Salvo e sincronizado com o bot ✓".
+   Se estiver sem internet, salva no aparelho e sincroniza depois (toque em
+   **Sincronizar agora** na aba Bot quando tiver internet).
+
+**Como repete:** cada caixa envia **uma vez por mês, conforme a quantidade
+de parcelas** do cliente, para a parcela daquele mês. Exemplo com dia 01 e
+dia 08 e 12 parcelas: todo mês, dia 01 sai a mensagem do Vencimento e dia 08
+sai a do 5º dia útil, por 12 meses. Se a parcela daquele mês já estiver
+**paga**, nenhuma das duas sai naquele mês. Acabaram as parcelas, para.
+
+**Para uma caixa não enviar:** deixe o **dia vazio** ou a **mensagem vazia**
+daquela caixa. Dia **29–31** em mês curto cai no **último dia do mês**
+(dia 31 em fevereiro → dia 28). Se você salvar num dia em que o horário já
+passou, aquela caixa vale a partir do **próximo mês/parcela**.
+
+**Variáveis** (valem nas duas mensagens — o bot troca sozinho ao enviar):
+
+- `{nome}` — nome da mãe/cliente
+- `{aluno}` — nome do aluno
+- `{valor}` — valor da parcela daquele mês (ou o que falta pagar)
+- `{vencimento}` — data de vencimento da parcela daquele mês
+- `{parcela}` — número da parcela (ex.: 2/12)
+- `{pix}` — chave Pix daquele cliente
+
+Exemplo caixa Vencimento:
+`Olá, {nome}! Passando para lembrar da mensalidade de {aluno}: {valor}, com vencimento em {vencimento} (parcela {parcela}). Chave Pix: {pix}. Obrigado!`
+
+Exemplo caixa 5º dia útil:
+`Olá, {nome}! A mensalidade de {aluno} ({valor}, parcela {parcela}) venceu em {vencimento}. Pode pagar pelo Pix: {pix}. Qualquer dúvida, estou à disposição.`
+
+Salvar um cliente **não altera** os outros. Cliente novo já nasce com a
+caixa Vencimento preenchida com o texto padrão e o dia do vencimento dele, e
+a caixa 5º dia útil vazia: ajuste os dias (ex.: 01 e 08) e as mensagens.
+Quem já tinha texto na versão antiga: ele virou a mensagem da caixa
+Vencimento, com o dia do vencimento do cliente — é só conferir e ajustar.
+
+Para um cliente **não receber nada**: deixe as duas caixas vazias, tire o
+WhatsApp do cadastro dele, ou ele responde **PARAR** no WhatsApp (opt-out,
+reativável no painel do bot).
+
+No **painel do bot**, as **próximas mensagens programadas** e o **histórico**
+mostram qual caixa é (Vencimento ou 5º dia útil) e qual parcela.
 
 ---
 
@@ -441,11 +496,12 @@ preencher telefone e Pix dele no Editar.
      o aparelho conectado continua no seu WhatsApp.
    - Não chegou pelo oficial? Confira Phone Number ID, token, template
      aprovado e o erro que aparece no histórico do painel.
-3. Confira no painel as **próximas programações**: quem vai receber, em que
-   dia e horário. Se alguém estiver errado, corrija no aplicativo e
-   sincronize de novo.
-4. Só depois do teste funcionando, **ative o envio automático** na aba Bot do
-   aplicativo e salve/sincronize.
+3. Confira no painel as **próximas mensagens programadas**: quem vai receber,
+   qual caixa (Vencimento ou 5º dia útil), qual parcela, em que dia e
+   horário. Se alguém estiver errado, corrija no Editar do cliente e toque
+   em **Salvar** (já sincroniza na hora).
+4. Só depois do teste funcionando, marque **Bot ativado** na aba Bot do
+   aplicativo e toque em **Salvar**.
 5. No primeiro dia de envio de verdade, confira o **histórico** no painel do
    bot: quem recebeu, quem falhou e o motivo.
 
@@ -520,19 +576,23 @@ aba Bot do aplicativo (o antigo para de funcionar).
 Confira nesta ordem:
 
 1. **Telefone:** o WhatsApp com DDD está preenchido no cadastro dele? Na
-   lista Programação individual ele aparece sem o aviso "sem WhatsApp
+   lista Mensagens de cada cliente ele aparece sem o aviso "sem WhatsApp
    cadastrado"?
 2. **Pagamento:** ele já pagou a parcela? Quem pagou não recebe (é o certo).
-3. **Programação:** a regra de dia/horário já chegou? O cliente está como
-   "não enviar" no individual? O público escolhido (pendentes/atrasados)
-   inclui ele?
+3. **Programação:** no Editar dele, as caixas **Vencimento** e **5º dia
+   útil** estão com **dia e mensagem preenchidos**? O dia/horário já chegou
+   neste mês? A chave **Bot ativado** está marcada na aba Bot? No painel do
+   bot, ele aparece nas **próximas mensagens programadas**?
 4. **Opt-out:** ele respondeu **PARAR** alguma vez? Veja os opt-outs no
    painel do bot e reative se for o caso.
 5. **Canal:** meu número está "Conectado" no painel? Oficial está com
    template aprovado? Veja o **histórico** no painel: lá fica registrado
    enviado/falhou e o motivo do erro.
-6. **Sincronização:** depois de mudar qualquer coisa no aplicativo, tocou em
-   **Sincronizar agora**? O servidor só sabe o que foi sincronizado.
+6. **Sincronização:** ao salvar o cliente aparece "Salvo e sincronizado com
+   o bot ✓"? Se não, toque em **Sincronizar agora** na aba Bot com internet.
+   O servidor só sabe o que foi sincronizado. E atenção: se o servidor do
+   bot ainda é o antigo, **rerode o instalador na VPS** (seção 4.4) — as duas
+   caixas só funcionam com o servidor novo.
 
 ### Mensagem duplicada ou para quem já pagou
 
@@ -591,17 +651,16 @@ Marque um por um; só ative para os clientes com tudo conferido:
 - [ ] Meu número: QR lido e painel mostrando **"Conectado"** (se for usar)
 - [ ] Oficial: Phone Number ID + token salvos e template
       `cobranca_mensalidade` aprovado (se for usar)
-- [ ] Aplicativo atualizado (v20+) e backup `.json` feito
+- [ ] Aplicativo atualizado (v21+) e backup `.json` feito
 - [ ] Aba Bot do app com `https://bot.recnetvpn.com` + token e
       **Sincronizar agora** funcionando
 - [ ] WhatsApp com DDD preenchido em todos os clientes que devem receber
-- [ ] Programação de todos salva (canal, dia, horário, público)
-- [ ] Individual conferido: texto e chave Pix de cada cliente, quem é
-      "não enviar" marcado
+- [ ] Servidor do bot atualizado (instalador rerodado na VPS — seção 4.4)
+- [ ] Cada cliente com canal, horário e as duas caixas (Vencimento e 5º dia útil: dia + mensagem) conferidos no Editar, e Pix dele
 - [ ] **Envio de teste para o seu próprio número** recebido nos canais que
       vai usar
 - [ ] Próximas programações conferidas no painel do bot
-- [ ] Envio automático **ativado** no aplicativo e sincronizado
+- [ ] **Bot ativado** marcado no aplicativo, salvo e sincronizado
 - [ ] Primeiro dia: histórico do painel conferido (enviados/falhas)
 
 ---

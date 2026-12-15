@@ -55,7 +55,8 @@ function save() {
 save();
 
 /* ---------- fuso America/Sao_Paulo ---------- */
-function agoraSP(d = new Date()) {
+function agoraSP(d) {
+  if (!d) d = (MOCK && process.env.MOCK_NOW) ? new Date(process.env.MOCK_NOW) : new Date();
   const p = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).formatToParts(d);
   const o = {}; p.forEach(x => o[x.type] = x.value);
   return { date: `${o.year}-${o.month}-${o.day}`, time: `${o.hour === '24' ? '00' : o.hour}:${o.minute}`, minutes: (+(o.hour === '24' ? 0 : o.hour)) * 60 + (+o.minute) };
@@ -98,14 +99,44 @@ function chaveEnvio(cliente, cfg, sendDate) {
   const p = cliente.parcela || {};
   return [cliente.id, p.numero || 0, p.vencimento || '', cfg.ruleType, cfg.ruleDays || 0, cfg.fixedDay || 0, sendDate].join('|');
 }
-/* proximas programacoes (previa) e devidas agora */
+/* proximas programacoes (previa) e devidas agora.
+   Formato novo (app v21): cada cliente tem duas caixas (Vencimento e 5o dia util),
+   cada uma com dia do mes + mensagem; dispara 1x por mes para cada parcela em aberto
+   (mes da parcela), anti-duplicado por cliente+parcela+caixa.
+   Payload antigo (sem caixas) continua funcionando pela regra antiga. */
 function programacoes(hoje) {
   const out = [];
   if (!S.sync || !S.sync.config) return out;
   const geral = S.sync.config;
   for (const c of S.sync.clientes || []) {
-    if (!c.parcela || !c.telefone) continue;               // pago integral ou sem WhatsApp
+    if (!c.telefone) continue;
     if (S.optouts[c.telefone]) continue;
+    const b = c.bot || {};
+    if (Array.isArray(b.caixas)) {
+      const parcelas = (Array.isArray(c.parcelas) && c.parcelas.length)
+        ? c.parcelas
+        : (c.parcela ? [Object.assign({ pago: false }, c.parcela)] : []);
+      for (const par of parcelas) {
+        if (!par || par.pago || !par.vencimento) continue;   // parcela paga nao recebe
+        for (const cx of b.caixas) {
+          const dia = parseInt(cx && cx.dia, 10);
+          const texto = String((cx && cx.texto) || '').trim();
+          if (!(dia >= 1 && dia <= 31) || !texto) continue;  // caixa vazia nao envia
+          const sendDate = clampDay(+par.vencimento.slice(0, 4), +par.vencimento.slice(5, 7), dia);
+          const caixaId = cx.id || cx.nome || 'caixa';
+          const key = [c.id, par.numero || 0, par.vencimento, caixaId, sendDate].join('|');
+          out.push({
+            cliente: Object.assign({}, c, { parcela: par }),
+            cfg: { channel: b.channel || 'meu', time: b.time || '09:00', text: texto, pix: typeof b.pix === 'string' ? b.pix : '' },
+            caixa: { id: caixaId, nome: cx.nome || caixaId },
+            parcela: par, sendDate, time: b.time || '09:00', key, jaEnviado: !!S.sentKeys[key],
+          });
+        }
+      }
+      continue;
+    }
+    /* legado: uma regra, proxima parcela */
+    if (!c.parcela) continue;
     const cfg = configEfetiva(c, geral);
     if (!cfg) continue;
     const sendDate = dataEnvio(cfg, c.parcela.vencimento);
@@ -113,7 +144,7 @@ function programacoes(hoje) {
     const situacaoNoDia = c.parcela.vencimento < sendDate ? 'atrasado' : 'pendente';
     if (geral.audience === 'pendentes' && situacaoNoDia !== 'pendente') continue;
     if (geral.audience === 'atrasados' && situacaoNoDia !== 'atrasado') continue;
-    out.push({ cliente: c, cfg, sendDate, time: cfg.time || '09:00', key: chaveEnvio(c, cfg, sendDate), jaEnviado: !!S.sentKeys[chaveEnvio(c, cfg, sendDate)] });
+    out.push({ cliente: c, cfg, caixa: null, parcela: c.parcela, sendDate, time: cfg.time || '09:00', key: chaveEnvio(c, cfg, sendDate), jaEnviado: !!S.sentKeys[chaveEnvio(c, cfg, sendDate)] });
   }
   return out.sort((a, b) => (a.sendDate + a.time).localeCompare(b.sendDate + b.time));
 }
@@ -266,16 +297,16 @@ async function runScheduler(force) {
         const r = await enviarComReserva(p.cfg.channel, p.cliente.telefone, texto, p.cliente, S.sync.config);
         S.sentKeys[p.key] = { em: nowISO(), canal: r.canal, resultado: 'enviado' };
         delete S.attempts[p.key]; save();
-        registrarHistorico({ clienteId: p.cliente.id, nome: p.cliente.nome, telefone: p.cliente.telefone, canal: r.canal, resultado: 'enviado', detalhe: r.erros.length ? 'reserva apos: ' + r.erros.join(' | ') : '', messageId: r.messageId, texto });
+        registrarHistorico({ clienteId: p.cliente.id, nome: p.cliente.nome, telefone: p.cliente.telefone, caixa: p.caixa ? p.caixa.nome : '', parcela: p.parcela ? (p.parcela.numero + '/' + p.parcela.total) : '', canal: r.canal, resultado: 'enviado', detalhe: r.erros.length ? 'reserva apos: ' + r.erros.join(' | ') : '', messageId: r.messageId, texto });
         resultado.enviados++;
       } catch (e) {
         resultado.erros.push(p.cliente.nome + ': ' + e.message);
         if (e.incerto) {
           S.sentKeys[p.key] = { em: nowISO(), canal: e.canal || '', resultado: 'incerto' }; save();
-          registrarHistorico({ clienteId: p.cliente.id, nome: p.cliente.nome, telefone: p.cliente.telefone, canal: e.canal || '', resultado: 'incerto (nao repetido p/ nao duplicar)', detalhe: e.message, texto });
+          registrarHistorico({ clienteId: p.cliente.id, nome: p.cliente.nome, telefone: p.cliente.telefone, caixa: p.caixa ? p.caixa.nome : '', parcela: p.parcela ? (p.parcela.numero + '/' + p.parcela.total) : '', canal: e.canal || '', resultado: 'incerto (nao repetido p/ nao duplicar)', detalhe: e.message, texto });
         } else {
           S.attempts[p.key] = { n: (att ? att.n : 0) + 1, ultima: Date.now() }; save();
-          registrarHistorico({ clienteId: p.cliente.id, nome: p.cliente.nome, telefone: p.cliente.telefone, canal: '', resultado: 'falhou', detalhe: e.message, texto });
+          registrarHistorico({ clienteId: p.cliente.id, nome: p.cliente.nome, telefone: p.cliente.telefone, caixa: p.caixa ? p.caixa.nome : '', parcela: p.parcela ? (p.parcela.numero + '/' + p.parcela.total) : '', canal: '', resultado: 'falhou', detalhe: e.message, texto });
           if (!e.desconectado && S.attempts[p.key].n >= 3) { S.sentKeys[p.key] = { em: nowISO(), canal: '', resultado: 'falhou' }; save(); }
         }
       }
@@ -313,7 +344,7 @@ function statusPublico() {
     oficial: { configurado: metaConfigurado(), phoneNumberId: S.meta.phoneNumberId, tokenFinal: S.meta.token ? '••••' + S.meta.token.slice(-4) : '', graphVersion: S.meta.graphVersion, mode: S.meta.mode, templateName: S.meta.templateName, templateLang: S.meta.templateLang, templateParams: S.meta.templateParams, verifyToken: S.meta.verifyToken },
     sync: S.sync ? { recebidoEm: S.sync.recebidoEm, clientes: (S.sync.clientes || []).length, config: S.sync.config } : null,
     clientes: S.sync ? S.sync.clientes : [],
-    proximas: programacoes(hoje).filter(p => p.sendDate >= hoje && !p.jaEnviado).slice(0, 50).map(p => ({ nome: p.cliente.nome, aluno: p.cliente.aluno, telefone: p.cliente.telefone, data: p.sendDate, hora: p.time, canal: p.cfg.channel, vencimento: p.cliente.parcela.vencimento, valor: p.cliente.parcela.valor })),
+    proximas: programacoes(hoje).filter(p => p.sendDate >= hoje && !p.jaEnviado).slice(0, 50).map(p => ({ nome: p.cliente.nome, aluno: p.cliente.aluno, telefone: p.cliente.telefone, data: p.sendDate, hora: p.time, canal: p.cfg.channel, caixa: p.caixa ? p.caixa.nome : '', parcela: p.parcela ? (p.parcela.numero + '/' + p.parcela.total) : '', vencimento: p.parcela.vencimento, valor: p.parcela.valor })),
     history: S.history.slice(0, 100),
     optouts: Object.entries(S.optouts).map(([telefone, v]) => ({ telefone, em: v.em, origem: v.origem })),
     appToken: S.appToken, intervalMinSec: S.intervalMinSec, intervalMaxSec: S.intervalMaxSec,
@@ -505,10 +536,10 @@ async function carregar(){
   $('webhookUrl').textContent=location.origin+'/webhook/meta';$('verifyToken').textContent=of.verifyToken;
   $('appUrl').value=location.origin;$('appToken').value=ST.appToken;
   $('intMin').value=ST.intervalMinSec;$('intMax').value=ST.intervalMaxSec;
-  $('proximas').innerHTML=ST.proximas.length?'<table><tr><th>Quando</th><th>Cliente</th><th>Canal</th><th>Parcela</th></tr>'+ST.proximas.map(p=>'<tr><td>'+esc(p.data.split('-').reverse().join('/'))+' '+esc(p.hora)+'</td><td>'+esc(p.nome)+(p.aluno?' ('+esc(p.aluno)+')':'')+'<br><small>'+esc(p.telefone)+'</small></td><td>'+esc(p.canal)+'</td><td>vence '+esc(p.vencimento.split('-').reverse().join('/'))+' · R$ '+Number(p.valor).toFixed(2).replace('.',',')+'</td></tr>').join('')+'</table>':'<div class="hint">Nenhuma programada. Confira: envio ativado no app, clientes com WhatsApp e parcela em aberto, e sincronização feita.</div>';
+  $('proximas').innerHTML=ST.proximas.length?'<table><tr><th>Quando</th><th>Cliente</th><th>Caixa</th><th>Canal</th><th>Parcela</th></tr>'+ST.proximas.map(p=>'<tr><td>'+esc(p.data.split('-').reverse().join('/'))+' '+esc(p.hora)+'</td><td>'+esc(p.nome)+(p.aluno?' ('+esc(p.aluno)+')':'')+'<br><small>'+esc(p.telefone)+'</small></td><td>'+esc(p.caixa||'—')+'</td><td>'+esc(p.canal)+'</td><td>'+esc(p.parcela||'')+' · vence '+esc(p.vencimento.split('-').reverse().join('/'))+' · R$ '+Number(p.valor).toFixed(2).replace('.',',')+'</td></tr>').join('')+'</table>':'<div class="hint">Nenhuma programada. Confira: Bot ativado no app, clientes com WhatsApp, dia e mensagem preenchidos nas caixas Vencimento/5º dia útil, parcela em aberto, e sincronização feita.</div>';
   $('clientes').innerHTML=ST.clientes.length?'<table><tr><th>Cliente</th><th>WhatsApp</th><th>Situação</th><th>Próxima parcela</th></tr>'+ST.clientes.map(c=>'<tr><td>'+esc(c.nome)+(c.aluno?' ('+esc(c.aluno)+')':'')+'</td><td>'+(c.telefone?esc(c.telefone):'<b>sem número</b>')+'</td><td>'+esc(c.situacao)+'</td><td>'+(c.parcela?esc(c.parcela.vencimento.split('-').reverse().join('/'))+' · R$ '+Number(c.parcela.valor).toFixed(2).replace('.',','):'—')+'</td></tr>').join('')+'</table>':'<div class="hint">Nenhum cliente sincronizado ainda.</div>';
   $('optouts').innerHTML=ST.optouts.length?ST.optouts.map(o=>'<p>'+esc(o.telefone)+' · '+esc(new Date(o.em).toLocaleString('pt-BR'))+' ('+esc(o.origem)+') <button class="alt" onclick="reativar(\\''+esc(o.telefone)+'\\')">Voltar a receber</button></p>').join(''):'<div class="hint">Ninguém pediu para parar.</div>';
-  $('historico').innerHTML=ST.history.length?'<table><tr><th>Quando</th><th>Cliente</th><th>Canal</th><th>Resultado</th></tr>'+ST.history.map(h=>'<tr><td>'+esc(new Date(h.em).toLocaleString('pt-BR'))+'</td><td>'+esc(h.nome)+'<br><small>'+esc(h.telefone)+'</small></td><td>'+esc(h.canal||'—')+'</td><td>'+esc(h.resultado)+(h.detalhe?'<br><small>'+esc(h.detalhe)+'</small>':'')+'</td></tr>').join('')+'</table>':'<div class="hint">Nenhum envio ainda.</div>';
+  $('historico').innerHTML=ST.history.length?'<table><tr><th>Quando</th><th>Cliente</th><th>Caixa</th><th>Canal</th><th>Resultado</th></tr>'+ST.history.map(h=>'<tr><td>'+esc(new Date(h.em).toLocaleString('pt-BR'))+'</td><td>'+esc(h.nome)+'<br><small>'+esc(h.telefone)+'</small></td><td>'+esc(h.caixa||'—')+(h.parcela?'<br><small>parcela '+esc(h.parcela)+'</small>':'')+'</td><td>'+esc(h.canal||'—')+'</td><td>'+esc(h.resultado)+(h.detalhe?'<br><small>'+esc(h.detalhe)+'</small>':'')+'</td></tr>').join('')+'</table>':'<div class="hint">Nenhum envio ainda.</div>';
   qr();
 }
 async function qr(){try{const q=await api('/api/admin/wa/qr');$('qrBox').innerHTML=q.qr?'<img class="qr" src="'+q.qr+'" alt="QR Code do WhatsApp"><div class="hint" style="text-align:center">Leia com o WhatsApp do seu celular. O QR muda a cada poucos segundos; esta tela atualiza sozinha.</div>':''}catch(e){}}
