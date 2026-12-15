@@ -880,7 +880,7 @@ const botConnSave=()=>{try{localStorage.setItem(BOT_CONN_KEY,JSON.stringify(botC
 botConnSave();
 const botBase=()=>{let u=String(botConn.url||"").trim().replace(/\/+$/,"");if(u&&!/^https?:\/\//i.test(u))u="http://"+u;return u};
 function botPayload(){
-  return {app:"REC Control Cliente",versao:24,enviadoEm:new Date().toISOString(),
+  return {app:"REC Control Cliente",versao:25,enviadoEm:new Date().toISOString(),
     config:{enabled:!!(S.bot&&S.bot.enabled)},
     clientes:S.mothers.map(mo=>{
       const pl=plan(mo),i=idxNext(mo),x=i>=0?pl[i]:null;
@@ -905,11 +905,27 @@ async function botSync(manual,fromSave){clearTimeout(botSyncT);
     const j=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(j.erro||("servidor respondeu "+r.status));
     botConn.lastSync=new Date().toISOString();
-    botConn.lastMsg="✓ Sincronizado: "+(j.clientes!=null?j.clientes:S.mothers.length)+" cliente(s)";
-    botConnSave();renderBotStatus();if(manual)toast(fromSave?"Salvo e sincronizado com o bot ✓":"Bot sincronizado ✓");return true;
+    const vs=+j.versaoServidor||0;
+    if(vs<25){
+      /* servidor antigo na VPS nao conhece duas caixas/hora exata/chave:
+         avisar claro em vez de parecer que deu certo */
+      botConn.lastMsg="⚠ Servidor do bot DESATUALIZADO na VPS"+(vs?" (v"+vs+")":"")+" — as mensagens podem não sair. Rerode o instalador na VPS: curl -fsSL https://raw.githubusercontent.com/Rudn31/rec-update/main/bot/install.sh | sudo bash — depois salve de novo aqui.";
+      botConnSave();renderBotStatus();
+      if(manual)toast("⚠ Servidor do bot desatualizado na VPS — rerode o instalador e salve de novo");
+      return false;
+    }
+    let prox="";
+    if(j.proximoEnvio&&j.proximoEnvio.data){
+      const pe=j.proximoEnvio;
+      prox=" · próximo envio: "+pe.data.slice(8,10)+"/"+pe.data.slice(5,7)+" às "+pe.hora+" para "+pe.nome+(pe.caixa?" ("+pe.caixa+")":"")+(pe.recuperacao?" — sai ainda hoje na recuperação":"");
+    }
+    botConn.lastMsg="✓ Sincronizado com o servidor v"+vs+": "+(j.clientes!=null?j.clientes:S.mothers.length)+" cliente(s)"+prox;
+    botConnSave();renderBotStatus();
+    if(manual)toast((fromSave?"Salvo e sincronizado ✓":"Bot sincronizado ✓")+prox);
+    return true;
   }catch(e){
-    botConn.lastMsg="⚠ Não sincronizou ("+((e&&e.message)||e)+"). Confira o endereço/token e se o bot está ligado na VPS.";
-    botConnSave();renderBotStatus();if(manual)toast(fromSave?"Salvo ✓ mas não sincronizou com o bot (sincroniza depois)":"Não sincronizou com o bot");return false;
+    botConn.lastMsg="⚠ NÃO sincronizou ("+((e&&e.message)||e)+"). Confira o endereço (https://bot.recnetvpn.com), o token e se o bot está ligado na VPS. Sem sincronizar, o bot não recebe esta programação.";
+    botConnSave();renderBotStatus();if(manual)toast((fromSave?"Salvo no app, mas NÃO sincronizou: ":"Não sincronizou: ")+((e&&e.message)||e));return false;
   }finally{botSyncBusy=false}
 }
 window.__botAutoSync=()=>{if(!botBase()||!botConn.token)return;clearTimeout(botSyncT);botSyncT=setTimeout(()=>botSync(false),3000)};

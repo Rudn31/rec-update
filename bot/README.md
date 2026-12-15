@@ -629,6 +629,31 @@ aba Bot do aplicativo (o antigo para de funcionar).
 4. Abra https://bot.recnetvpn.com no navegador: se o painel não abrir, o
    problema é servidor/túnel (veja "Painel não abre" acima), não o aplicativo.
 
+### Aviso "Servidor do bot DESATUALIZADO na VPS" no aplicativo
+
+Ao **Salvar** um cliente ou tocar em **Sincronizar agora**, o aplicativo
+confere a versão do servidor. Se aparecer **"⚠ Servidor do bot
+DESATUALIZADO na VPS"**, o servidor que está rodando na VPS ainda é o
+antigo e **não conhece as duas caixas (Vencimento/5º dia útil), a hora
+exata nem a chave Ativado/Desativado** — a mensagem pode não sair mesmo
+salvando tudo certo no aplicativo. Para resolver, uma vez só:
+
+1. No terminal SSH da VPS, rerode o instalador (preserva senha, token,
+   sessão do WhatsApp e histórico):
+   `curl -fsSL https://raw.githubusercontent.com/Rudn31/rec-update/main/bot/install.sh | sudo bash`
+2. Abra https://bot.recnetvpn.com e confira: rodapé **"Servidor do bot
+   v25"** (ou maior), **meu número Conectado** (QR) e, depois do passo 3,
+   o cliente aparecendo em **Próximas mensagens programadas** com data e
+   hora do envio.
+3. Volte no aplicativo e **salve o cliente de novo** (ou **Sincronizar
+   agora**). Tem que aparecer **"Salvo e sincronizado ✓ · próximo envio:
+   <data> às <hora> para <cliente>"**. Se o horário de hoje já passou,
+   o envio de hoje sai na recuperação, ainda hoje até as 20h.
+
+Se ao salvar aparecer **"NÃO sincronizou"**, o bot não recebeu a
+programação: confira endereço `https://bot.recnetvpn.com`, token e se o
+bot está ligado na VPS, e sincronize de novo.
+
 ### Cliente não recebeu a mensagem
 
 Confira nesta ordem:
@@ -646,8 +671,9 @@ Confira nesta ordem:
 5. **Canal:** meu número está "Conectado" no painel? Oficial está com
    template aprovado? Veja o **histórico** no painel: lá fica registrado
    enviado/falhou e o motivo do erro.
-6. **Sincronização:** ao salvar o cliente aparece "Salvo e sincronizado com
-   o bot ✓"? Se não, toque em **Sincronizar agora** na aba Bot com internet.
+6. **Sincronização:** ao salvar o cliente aparece "Salvo e sincronizado ✓"
+   com o próximo envio? Se aparecer "Servidor do bot DESATUALIZADO",
+   rerode o instalador na VPS (seção acima) e salve de novo. Se não, toque em **Sincronizar agora** na aba Bot com internet.
    O servidor só sabe o que foi sincronizado. E atenção: se o servidor do
    bot ainda é o antigo, **rerode o instalador na VPS** (seção 4.4) — as duas
    caixas só funcionam com o servidor novo.
@@ -713,7 +739,7 @@ Marque um por um; só ative para os clientes com tudo conferido:
 - [ ] Meu número: QR lido e painel mostrando **"Conectado"** (se for usar)
 - [ ] Oficial: Phone Number ID + token salvos e template
       `cobranca_mensalidade` aprovado (se for usar)
-- [ ] Aplicativo atualizado (v22+) e backup `.json` feito
+- [ ] Aplicativo atualizado (v25+) e backup `.json` feito
 - [ ] Aba Bot do app com `https://bot.recnetvpn.com` + token e
       **Sincronizar agora** funcionando
 - [ ] WhatsApp com DDD preenchido em todos os clientes que devem receber
@@ -721,7 +747,8 @@ Marque um por um; só ative para os clientes com tudo conferido:
 - [ ] Cada cliente com canal, **horário único (um minuto diferente do outro)** e as duas caixas (Vencimento e 5º dia útil: chave Enviar mensagens + dia + mensagem) conferidos no Editar, e Pix dele — sem ⚠ de horário duplicado na aba Bot
 - [ ] **Envio de teste para o seu próprio número** recebido nos canais que
       vai usar
-- [ ] Próximas programações conferidas no painel do bot
+- [ ] Painel mostrando **Servidor do bot v25** (rodapé), QR **Conectado**
+      e próximas programações com o envio esperado (data e hora)
 - [ ] **Bot ativado** marcado no aplicativo, salvo e sincronizado
 - [ ] Primeiro dia: histórico do painel conferido (enviados/falhas)
 

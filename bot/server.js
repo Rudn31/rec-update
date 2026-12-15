@@ -12,6 +12,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const MOCK = process.env.MOCK === '1';
 const MOCK_FAIL = process.env.MOCK_FAIL_CHANNEL || '';
 const TZ = 'America/Sao_Paulo';
+const VERSAO_SERVIDOR = 25; // exposta no painel e na sincronizacao (app detecta servidor antigo)
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const WA_DIR = path.join(DATA_DIR, 'wa-session');
@@ -433,10 +434,19 @@ function novaSessao(res) {
 }
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+function proximoEnvio() {
+  if (!S.sync || !S.sync.config || !S.sync.config.enabled || S.paused) return null;
+  const agora = agoraSP();
+  const cand = programacoes(agora.date).filter(x => !x.jaEnviado && x.sendDate >= agora.date &&
+    (x.epoch >= agora.epoch || (x.sendDate === agora.date && agora.epoch <= Math.max(spWallToEpoch(x.sendDate, '20:00'), x.epoch + 59 * 60 * 1000))));
+  if (!cand.length) return null;
+  const x = cand[0];
+  return { nome: x.cliente.nome, caixa: x.caixa ? x.caixa.nome : '', data: x.sendDate, hora: x.time, programadoPara: new Date(x.epoch).toISOString(), recuperacao: x.epoch < agora.epoch };
+}
 function statusPublico() {
   const hoje = agoraSP().date;
   return {
-    paused: S.paused, mock: MOCK,
+    paused: S.paused, mock: MOCK, versaoServidor: VERSAO_SERVIDOR, proximoEnvio: proximoEnvio(),
     meuNumero: { status: wa.status, numero: wa.numero, erro: wa.erro, temQr: !!wa.qrDataUrl },
     oficial: { configurado: metaConfigurado(), phoneNumberId: S.meta.phoneNumberId, tokenFinal: S.meta.token ? '••••' + S.meta.token.slice(-4) : '', graphVersion: S.meta.graphVersion, mode: S.meta.mode, templateName: S.meta.templateName, templateLang: S.meta.templateLang, templateParams: S.meta.templateParams, verifyToken: S.meta.verifyToken },
     sync: S.sync ? { recebidoEm: S.sync.recebidoEm, clientes: (S.sync.clientes || []).length, config: S.sync.config } : null,
@@ -453,8 +463,18 @@ const server = http.createServer(async (req, res) => {
   const p = url.pathname;
   try {
     if (req.method === 'OPTIONS') return json(res, 200, { ok: true });
-    if (p === '/health') return json(res, 200, { ok: true, servico: 'rec-bot', meuNumero: wa.status, oficial: metaConfigurado() });
-    if (p === '/' && req.method === 'GET') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(PANEL_HTML); }
+    if (p === '/health') return json(res, 200, { ok: true, servico: 'rec-bot', versaoServidor: VERSAO_SERVIDOR, meuNumero: wa.status, oficial: metaConfigurado() });
+    if (p === '/' && req.method === 'GET') {
+      /* atras do tunel Cloudflare a requisicao chega HTTP local, mas o
+         navegador do usuario esta em HTTPS: x-forwarded-proto/host provam.
+         Aviso de sem cadeado so em HTTP direto (ex.: IP:8898). */
+      const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+      const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').toLowerCase();
+      const seguro = proto === 'https' || host.startsWith('bot.recnetvpn.com');
+      const aviso = seguro ? '' : '<div class="card" style="background:#fdf0d5"><b>⚠ HTTP: a senha trafega sem cadeado.</b> Use o endereço com cadeado https://bot.recnetvpn.com.</div>';
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(PANEL_HTML.replace('__AVISO_HTTP__', aviso).replaceAll('__VERSAO__', String(VERSAO_SERVIDOR)));
+    }
 
     /* webhook Meta */
     if (p === '/webhook/meta' && req.method === 'GET') {
@@ -487,7 +507,7 @@ const server = http.createServer(async (req, res) => {
       S.sync = { recebidoEm: nowISO(), config: b.config, clientes: b.clientes.map(c => ({ ...c, telefone: normPhone(c.telefone) })) };
       save();
       setTimeout(() => runScheduler(false).catch(e => console.error(e)), 100);
-      return json(res, 200, { ok: true, clientes: S.sync.clientes.length });
+      return json(res, 200, { ok: true, clientes: S.sync.clientes.length, versaoServidor: VERSAO_SERVIDOR, proximoEnvio: proximoEnvio() });
     }
 
     /* login admin */
@@ -561,7 +581,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;p
 .hint{font-size:13px;color:#5b6b64}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:560px){.two{grid-template-columns:1fr}}
 code{background:#eef3f1;padding:2px 6px;border-radius:6px;word-break:break-all}img.qr{width:260px;max-width:80vw;display:block;margin:12px auto}
 </style></head><body><div class="wrap">
-<h1>🤖 REC Bot WhatsApp</h1>
+<h1>🤖 REC Bot WhatsApp</h1>__AVISO_HTTP__
 <div class="card" id="loginCard"><h3>Entrar</h3><label>Senha de admin (apareceu no fim da instalação)</label>
 <input id="senha" type="password"><button onclick="login()">Entrar</button><div class="hint" id="loginErro"></div></div>
 <div id="painel" style="display:none">
@@ -610,7 +630,7 @@ Webhook para cadastrar na Meta: <code id="webhookUrl"></code> · Verify token: <
 <div class="card"><h3>🧾 Histórico de envios</h3><div id="historico"></div></div>
 <div class="card"><h3>🔑 Trocar senha do painel</h3><label>Nova senha</label><input id="novaSenha" type="password">
 <button class="alt" onclick="trocarSenha()">Trocar senha</button></div>
-</div></div>
+</div><div class="hint" style="text-align:center;margin:16px 0">Servidor do bot v__VERSAO__</div></div>
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -625,7 +645,7 @@ async function carregar(){
    '<p>Meu número: <span class="pill '+(wa.status==='conectado'?'ok':wa.status==='aguardando_qr'?'':'bad')+'">'+esc(wa.status)+'</span> '+esc(wa.numero||'')+'</p>'+
    '<p>Oficial: <span class="pill '+(of.configurado?'ok':'bad')+'">'+(of.configurado?'configurado':'não configurado')+'</span></p>'+
    '<p>App sincronizado: '+(ST.sync?esc(new Date(ST.sync.recebidoEm).toLocaleString('pt-BR'))+' · '+ST.sync.clientes+' cliente(s) · envio automático '+(ST.sync.config&&ST.sync.config.enabled?'ATIVADO':'desativado'):'<b>nunca</b> — abra o app, aba Bot, cole endereço/token e sincronize')+'</p>'+
-   (ST.paused?'<p><span class="pill bad">ENVIOS PAUSADOS</span></p>':'');
+   '<p>Servidor do bot <b>v'+esc(ST.versaoServidor||'?')+'</b></p>'+(ST.paused?'<p><span class="pill bad">ENVIOS PAUSADOS</span></p>':'');
   $('btnPause').textContent=ST.paused?'Retomar envios':'Pausar envios';
   $('waStatus').innerHTML=wa.status==='conectado'?('✅ Conectado no número <b>'+esc(wa.numero)+'</b>'):'Status: '+esc(wa.status)+(wa.erro?' · '+esc(wa.erro):'');
   $('metaPhoneId').value=of.phoneNumberId||'';$('metaTokenAtual').textContent=of.tokenFinal?('(atual termina em '+of.tokenFinal+')'):'';
