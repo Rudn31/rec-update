@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<script>window.__skip=0;var APPVER=23;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);if(_o.v>APPVER&&_o.h){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}}}catch(e){}</script>
+<script>window.__skip=0;var APPVER=24;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);if(_o.v>APPVER&&_o.h){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}}}catch(e){}</script>
 
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6f5c">
@@ -108,6 +108,15 @@ label{display:block;font-size:13px;color:var(--mute);margin:12px 0 5px}
 select.in{appearance:auto}
 .chk{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--ink);margin:12px 0 4px}
 .chk input{width:22px;height:22px}
+.boxhead{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.pbox.off .boxbody{opacity:.45}
+.sw{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:14px;font-weight:700;color:var(--brand);white-space:nowrap}
+.sw input{position:absolute;opacity:0;width:0;height:0}
+.sw .track{width:48px;height:28px;border-radius:999px;background:#8a8f98;position:relative;transition:background .15s;flex:none}
+.sw .track::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:left .15s}
+.sw input:checked+.track{background:var(--brand)}
+.sw input:checked+.track::after{left:23px}
+.sw.offlbl{color:var(--mute)}
 .bcli{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding:10px 0}
 .bcli:first-of-type{border-top:0}
 .bcli .info2{flex:1;min-width:0}
@@ -175,7 +184,7 @@ select.in{appearance:auto}
   </div>
   <div class="botcard">
     <h3>Mensagens de cada cliente</h3>
-    <div class="hint">Cada cliente tem <b>duas caixas</b> só dele: <b>Vencimento</b> e <b>5º dia útil</b> — em cada uma você escolhe o dia do mês (ex.: 01 e 08) e a mensagem. Repete todo mês, conforme as parcelas. Toque em Editar para definir.</div>
+    <div class="hint">Cada cliente tem <b>duas caixas</b> só dele: <b>Vencimento</b> e <b>5º dia útil</b> — em cada uma você escolhe o dia do mês (ex.: 01 e 08) e a mensagem. Repete todo mês, conforme as parcelas. No Editar de cada cliente tem a chave <b>Enviar mensagens para este cliente</b> (Ativado/Desativado), válida para as duas caixas dele. Toque em Editar para definir.</div>
     <div id="botClients" style="margin-top:8px"></div>
   </div>
 </div>
@@ -210,20 +219,28 @@ select.in{appearance:auto}
     <label for="fbottime">Horário (o bot envia exatamente neste horário, no segundo 00)</label>
     <input class="in" id="fbottime" type="time">
     <div class="pbox" style="margin-top:14px">
-      <b>Vencimento</b>
+      <div class="boxhead"><b>Enviar mensagens para este cliente</b><label class="sw" id="fbotonlbl"><span id="fbotontxt">Ativado</span><input type="checkbox" id="fboton" checked><span class="track"></span></label></div>
+      <div class="hint">Vale para <b>todas as mensagens deste cliente</b> (Vencimento e 5º dia útil). Desativado, ele não recebe nada do bot, mas dia, mensagens, Pix e horário ficam guardados.</div>
+    </div>
+    <div class="pbox" id="fbox1">
+      <div class="boxhead"><b>Vencimento</b></div>
+      <div class="boxbody">
       <label for="fbotdia1">Dia do envio (1 a 31 — vazio não envia)</label>
       <input class="in" id="fbotdia1" type="number" inputmode="numeric" min="1" max="31" placeholder="Ex.: 01">
       <label for="fbottext1">Mensagem do Vencimento (só deste cliente)</label>
       <textarea class="in" id="fbottext1" rows="4" style="font-family:inherit" placeholder="Olá, {nome}..."></textarea>
+      </div>
     </div>
-    <div class="pbox">
-      <b>5º dia útil</b>
+    <div class="pbox" id="fbox2">
+      <div class="boxhead"><b>5º dia útil</b></div>
+      <div class="boxbody">
       <label for="fbotdia2">Dia do envio (1 a 31 — vazio não envia)</label>
       <input class="in" id="fbotdia2" type="number" inputmode="numeric" min="1" max="31" placeholder="Ex.: 08">
       <label for="fbottext2">Mensagem do 5º dia útil (só deste cliente)</label>
       <textarea class="in" id="fbottext2" rows="4" style="font-family:inherit" placeholder="Olá, {nome}..."></textarea>
+      </div>
     </div>
-    <div class="hint">A <b>chave Pix deste cliente vai junto com a mensagem</b>, no fim, automaticamente — nas duas caixas, mesmo sem escrever nada. Se você escrever {pix} no texto, ela entra naquele lugar e não repete no fim. Variáveis nas duas mensagens: {nome} {aluno} {valor} {vencimento} {parcela} {pix}. Cada caixa envia <b>uma vez por mês, conforme a quantidade de parcelas</b>, só se a parcela daquele mês estiver em aberto (parcela paga não recebe). Dia vazio ou mensagem vazia = aquela caixa não envia. Ao tocar em <b>Salvar</b>, já sincroniza com o bot e começa a valer. Cada cliente recebe <b>exatamente no horário dele</b> — quem está 10:15 recebe 10:15, quem está 10:20 recebe 10:20.</div>
+    <div class="hint">A <b>chave Pix deste cliente vai junto com a mensagem</b>, no fim, automaticamente — nas duas caixas, mesmo sem escrever nada. Se você escrever {pix} no texto, ela entra naquele lugar e não repete no fim. Variáveis nas duas mensagens: {nome} {aluno} {valor} {vencimento} {parcela} {pix}. Cada caixa envia <b>uma vez por mês, conforme a quantidade de parcelas</b>, só se a parcela daquele mês estiver em aberto (parcela paga não recebe). A chave <b>Enviar mensagens para este cliente</b> vale para as duas caixas dele: <b>Desativado</b> não envia nenhuma mensagem deste cliente, mas dia, mensagens, Pix e horário ficam guardados — religou e salvou, volta a valer. Dia vazio ou mensagem vazia = aquela caixa não envia. Ao tocar em <b>Salvar</b>, já sincroniza com o bot e começa a valer. Cada cliente recebe <b>exatamente no horário dele</b> — quem está 10:15 recebe 10:15, quem está 10:20 recebe 10:20.</div>
     <label for="fval">Valor da mensalidade (R$) — repete em cada parcela</label><input class="in" id="fval" inputmode="decimal" placeholder="0,00">
     <div class="two"><div><label for="fdue">Dia do vencimento</label><input class="in" id="fdue" type="number" inputmode="numeric" min="1" max="31" placeholder="10"></div>
     <div><label for="fn">Parcelas</label><input class="in" id="fn" type="number" inputmode="numeric" min="1" max="12" placeholder="1"></div></div>
@@ -316,6 +333,7 @@ function botCliNorm(b,due,legadoTexto,legadoPix){
   const c1=cx("vencimento"),c2=cx("quinto");
   const textoAntigo=String(b.text||"").trim()||legadoTexto||BOT_TEXT_PADRAO;
   return {
+    ativo:b.ativo!==false,
     channel:BOT_CANAIS.includes(b.channel)?b.channel:"meu",
     time:/^\d{2}:\d{2}$/.test(b.time||"")?b.time:"09:00",
     pix:typeof b.pix==="string"?b.pix:(legadoPix||""),
@@ -517,6 +535,7 @@ function regen(){
   fP=g.map((x,i)=>fP[i]?{d:x.d,v:fP[i].v,a:fP[i].a,m:fP[i].m||"",p:fP[i].p||""}:x);
   renderPar();
 }
+function botBoxToggle(){const on=$("fboton").checked;$("fbox1").classList.toggle("off",!on);$("fbox2").classList.toggle("off",!on);$("fbotontxt").textContent=on?"Ativado":"Desativado";$("fbotonlbl").classList.toggle("offlbl",!on)}
 function openForm(id){
   editing=id||null;ferr("");
   const mo=id&&S.mothers.find(x=>x.id===id);
@@ -525,6 +544,7 @@ function openForm(id){
   $("fphone").value=mo?(mo.phone||""):"";
   const bc=botCliNorm(mo?mo.bot:null,mo?mo.due:10,"","");
   $("fbotpix").value=bc.pix||"";$("fbotchannel").value=bc.channel;$("fbottime").value=mo?bc.time:botHorarioSugeridoNovo();
+  $("fboton").checked=bc.ativo!==false;botBoxToggle();
   $("fbotdia1").value=bc.caixas[0].dia;$("fbottext1").value=bc.caixas[0].texto;
   $("fbotdia2").value=bc.caixas[1].dia;$("fbottext2").value=bc.caixas[1].texto;
   $("fval").value=mo?String(mo.value).replace(".",","):"";
@@ -560,7 +580,7 @@ function saveForm2(){
     $("fbottime").focus();
     return;
   }
-  const botCli={channel:$("fbotchannel").value,time:horario,pix:$("fbotpix").value.trim(),
+  const botCli={ativo:$("fboton").checked,channel:$("fbotchannel").value,time:horario,pix:$("fbotpix").value.trim(),
     caixas:[{id:"vencimento",nome:"Vencimento",dia:botDia(dia1),texto:$("fbottext1").value.trim()},
             {id:"quinto",nome:"5º dia útil",dia:botDia(dia2),texto:$("fbottext2").value.trim()}]};
   let mo=editing&&S.mothers.find(x=>x.id===editing);
@@ -572,6 +592,7 @@ function saveForm2(){
   if(typeof botSync==="function"&&botConn.token)botSync(true,true);else toast("Salvo ✓");
 }
 $("fdue").oninput=regen;$("fn").oninput=regen;
+$("fboton").onchange=botBoxToggle;
 $("fval").oninput=()=>{const v=parseMoney($("fval").value);fP.forEach(x=>{if(Math.abs(x.v-prevV)<0.005)x.v=v});prevV=v;renderPar()};
 $("fpar").onchange=e=>{const t=e.target;if(t.dataset.i!=null)fP[+t.dataset.i].d=t.value;else if(t.dataset.v!=null){fP[+t.dataset.v].v=parseMoney(t.value);renderPar()}};
 
@@ -859,7 +880,7 @@ const botConnSave=()=>{try{localStorage.setItem(BOT_CONN_KEY,JSON.stringify(botC
 botConnSave();
 const botBase=()=>{let u=String(botConn.url||"").trim().replace(/\/+$/,"");if(u&&!/^https?:\/\//i.test(u))u="http://"+u;return u};
 function botPayload(){
-  return {app:"REC Control Cliente",versao:22,enviadoEm:new Date().toISOString(),
+  return {app:"REC Control Cliente",versao:24,enviadoEm:new Date().toISOString(),
     config:{enabled:!!(S.bot&&S.bot.enabled)},
     clientes:S.mothers.map(mo=>{
       const pl=plan(mo),i=idxNext(mo),x=i>=0?pl[i]:null;
@@ -869,7 +890,7 @@ function botPayload(){
         parcela:x?{numero:i+1,total:pl.length,vencimento:x.d,valor:Math.round((x.v-x.a)*100)/100,valorParcela:x.v}:null,
         parcelas:pl.map((par,k)=>({numero:k+1,total:pl.length,vencimento:par.d,
           valor:Math.round((par.v-par.a)*100)/100,valorParcela:par.v,pago:full(par)})),
-        bot:{channel:b.channel,time:b.time,pix:b.pix,
+        bot:{ativo:b.ativo!==false,channel:b.channel,time:b.time,pix:b.pix,
           caixas:b.caixas.map(c=>({id:c.id,nome:c.nome,dia:c.dia||0,texto:c.texto}))}};
     })};
 }
@@ -908,7 +929,7 @@ function renderBot(){
   $("botClients").innerHTML=rows.length?rows.map(mo=>{
     const b=botCliNorm(mo.bot,mo.due,"","");
     const cx=c=>c.nome+": "+(c.dia&&c.texto.trim()?("dia "+String(c.dia).padStart(2,"0")):"não envia");
-    const desc=(!normPhone(mo.phone||"")?"⚠ sem WhatsApp cadastrado":fmtPhone(mo.phone))+" · "+cx(b.caixas[0])+" · "+cx(b.caixas[1])+ " · "+(b.time||"09:00")+(contagemHorario[b.time]>1?" ⚠ horário duplicado — edite e salve para corrigir":"")+" · "+botChannelLabel(b.channel)+(String(b.pix||"").trim()?" · Pix cadastrado":" · sem Pix");
+    const desc=(b.ativo===false?"⛔ mensagens desativadas":"✅ mensagens ativadas")+" · "+(!normPhone(mo.phone||"")?"⚠ sem WhatsApp cadastrado":fmtPhone(mo.phone))+" · "+cx(b.caixas[0])+" · "+cx(b.caixas[1])+ " · "+(b.time||"09:00")+(contagemHorario[b.time]>1?" ⚠ horário duplicado — edite e salve para corrigir":"")+" · "+botChannelLabel(b.channel)+(String(b.pix||"").trim()?" · Pix cadastrado":" · sem Pix");
     return `<div class="bcli"><div class="info2"><b>${esc(mo.name)}${mo.kid?" ("+esc(mo.kid)+")":""}</b><small>${esc(desc)}</small></div><button data-botedit="${mo.id}">✏️ Editar</button></div>`;
   }).join(""):`<div class="hint">Nenhum cliente cadastrado ainda.</div>`;
 }

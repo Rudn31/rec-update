@@ -55,6 +55,13 @@ mandar duas vezes — fica registrado no histórico do painel.
   mensagens daquele mês.
 - **Dia vazio ou mensagem vazia** numa caixa = aquela caixa **não envia**
   (dá para usar só uma caixa, se quiser).
+- No Editar de cada cliente, logo acima da caixa Vencimento, tem **uma chave
+  só: "Enviar mensagens para este cliente" (Ativado/Desativado)**, válida
+  para **todas as mensagens daquele cliente** (Vencimento + 5º dia útil
+  juntos). **Desativado: nenhuma mensagem dele é enviada**, mas dia,
+  mensagens, Pix e horário ficam guardados (as caixas ficam esmaecidas):
+  religou e salvou, volta a valer sem redigitar. Cliente que já existia abre
+  **Ativado**, como já funcionava.
 - Dia **29, 30 ou 31** em mês curto cai no **último dia do mês**
   (ex.: dia 31 em fevereiro envia dia 28).
 - Na aba Bot existe só a **chave geral "Bot ativado"**: ativado, valem as
@@ -463,14 +470,19 @@ cliente (também dá pelo cadastro normal do cliente). Na tela de Editar:
    cliente, o aplicativo não salva, avisa de quem é e já preenche o próximo
    minuto livre para você conferir e salvar de novo. Cliente novo já abre
    com o próximo horário livre sugerido. Evite madrugada.
-5. **Caixa "Vencimento"** (primeira mensagem):
+5. **Chave "Enviar mensagens para este cliente"** (logo acima da caixa
+   Vencimento): **uma chave só**, válida para **todas as mensagens dele**
+   (as duas caixas juntas). **Ativado:** as duas caixas enviam normalmente.
+   **Desativado:** nenhuma mensagem dele é enviada, mas dia, mensagens, Pix
+   e horário ficam guardados — religou e salvou, volta a valer.
+6. **Caixa "Vencimento"** (primeira mensagem):
    - **Dia do envio:** o dia do mês em que ela sai (ex.: **01**).
    - **Mensagem do Vencimento:** o texto só dele para essa caixa.
-6. **Caixa "5º dia útil"** (segunda mensagem):
+7. **Caixa "5º dia útil"** (segunda mensagem):
    - **Dia do envio:** o dia do mês em que ela sai (ex.: **08**).
    - **Mensagem do 5º dia útil:** o texto só dele para essa caixa — pode ser
      diferente do da primeira (ex.: um lembrete mais firme).
-7. Toque em **Salvar**. Ao salvar, o aplicativo **sincroniza com o bot na
+8. Toque em **Salvar**. Ao salvar, o aplicativo **sincroniza com o bot na
    hora** e já começa a valer — aparece "Salvo e sincronizado com o bot ✓".
    Se estiver sem internet, salva no aparelho e sincroniza depois (toque em
    **Sincronizar agora** na aba Bot quando tiver internet).
@@ -481,8 +493,11 @@ dia 08 e 12 parcelas: todo mês, dia 01 sai a mensagem do Vencimento e dia 08
 sai a do 5º dia útil, por 12 meses. Se a parcela daquele mês já estiver
 **paga**, nenhuma das duas sai naquele mês. Acabaram as parcelas, para.
 
-**Para uma caixa não enviar:** deixe o **dia vazio** ou a **mensagem vazia**
-daquela caixa. Dia **29–31** em mês curto cai no **último dia do mês**
+**Para um cliente não receber:** desligue a chave **"Enviar mensagens para
+este cliente"** e toque em **Salvar** — ele sai das próximas programações na
+hora, e dia, mensagens, Pix e horário continuam guardados para quando
+religar. (Deixar o **dia vazio** ou a **mensagem vazia** de uma caixa
+também faz só aquela caixa não enviar.) Dia **29–31** em mês curto cai no **último dia do mês**
 (dia 31 em fevereiro → dia 28). Se você salvar num dia em que o horário já
 passou, aquela caixa vale a partir do **próximo mês/parcela**.
 
@@ -515,9 +530,11 @@ a caixa 5º dia útil vazia: ajuste os dias (ex.: 01 e 08) e as mensagens.
 Quem já tinha texto na versão antiga: ele virou a mensagem da caixa
 Vencimento, com o dia do vencimento do cliente — é só conferir e ajustar.
 
-Para um cliente **não receber nada**: deixe as duas caixas vazias, tire o
-WhatsApp do cadastro dele, ou ele responde **PARAR** no WhatsApp (opt-out,
-reativável no painel do bot).
+Para um cliente **não receber nada**: desligue a chave **"Enviar mensagens
+para este cliente"** e salve (o jeito mais simples — tudo fica guardado),
+deixe as duas caixas vazias, tire o WhatsApp do cadastro dele, ou ele
+responde **PARAR** no WhatsApp (opt-out, reativável no painel do bot). Na
+lista da aba Bot aparece **mensagens ativadas/desativadas** de cada cliente.
 
 No **painel do bot**, as **próximas mensagens programadas** mostram data e
 hora exatas (com segundos), qual caixa é (Vencimento ou 5º dia útil), qual
@@ -701,7 +718,7 @@ Marque um por um; só ative para os clientes com tudo conferido:
       **Sincronizar agora** funcionando
 - [ ] WhatsApp com DDD preenchido em todos os clientes que devem receber
 - [ ] Servidor do bot atualizado (instalador rerodado na VPS — seção 4.4)
-- [ ] Cada cliente com canal, **horário único (um minuto diferente do outro)** e as duas caixas (Vencimento e 5º dia útil: dia + mensagem) conferidos no Editar, e Pix dele — sem ⚠ de horário duplicado na aba Bot
+- [ ] Cada cliente com canal, **horário único (um minuto diferente do outro)** e as duas caixas (Vencimento e 5º dia útil: chave Enviar mensagens + dia + mensagem) conferidos no Editar, e Pix dele — sem ⚠ de horário duplicado na aba Bot
 - [ ] **Envio de teste para o seu próprio número** recebido nos canais que
       vai usar
 - [ ] Próximas programações conferidas no painel do bot
