@@ -564,7 +564,22 @@ No **painel do bot**, as **próximas mensagens programadas** mostram só o
 necessário: data e hora exatas (com segundos), cliente, qual caixa é
 (Vencimento ou 5º dia útil), canal, parcela, vencimento e valor — sem
 despejar o texto inteiro da mensagem nem a chave Pix na lista (a mensagem
-continua indo completa, com o Pix no fim). O **histórico** mostra o **horário programado x horário real** de
+continua indo completa, com o Pix no fim).
+
+**Remover programações no painel (v27):** na seção **Próximas mensagens
+programadas** tem o botão **"Remover todos"** (no topo, com a quantidade) e,
+em cada linha, **"Remover deste usuário"**. Os dois pedem **confirmação**
+antes (o de todos mostra quantas mensagens serão removidas; o do usuário
+nomeia o usuário) e removem **todas** as programações daquele usuário/todos
+(todas as parcelas e caixas), não só as que aparecem na tela. Remover
+**não apaga cliente, parcelas nem dados do app** — só cancela os envios
+programados, e o cancelamento fica guardado no servidor: reiniciar o
+servidor ou sincronizar o app de novo **não** traz as mensagens de volta.
+**Para voltar atrás:** abra o cliente no aplicativo, deixe **"Enviar
+mensagens para este cliente" Ativado** e toque em **Salvar** (ou desligue e
+religue a chave e salve) — as programações daquele cliente voltam a valer.
+Salvar um cliente só traz de volta as programações dele; os outros
+continuam removidos até serem salvos também. O **histórico** mostra o **horário programado x horário real** de
 cada envio ("na hora ✓" ou o atraso em segundos; se o servidor estava fora,
 marca recuperação).
 

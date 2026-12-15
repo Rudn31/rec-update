@@ -34,7 +34,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const MOCK = process.env.MOCK === '1';
 const MOCK_FAIL = process.env.MOCK_FAIL_CHANNEL || '';
 const TZ = 'America/Sao_Paulo';
-const VERSAO_SERVIDOR = 26; // exposta no painel e na sincronizacao (app detecta servidor antigo)
+const VERSAO_SERVIDOR = 27; // exposta no painel e na sincronizacao (app detecta servidor antigo)
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const WA_DIR = path.join(DATA_DIR, 'wa-session');
@@ -58,6 +58,7 @@ function estadoPadrao() {
     meta: { phoneNumberId: '', token: '', graphVersion: 'v21.0', mode: 'template', templateName: 'cobranca_mensalidade', templateLang: 'pt_BR', templateParams: ['nome', 'aluno', 'valor', 'vencimento'], verifyToken: rand(18) },
     sync: null,           // {recebidoEm, config, clientes:[...]}
     optouts: {},          // telefone -> {em, origem}
+    cancelados: {},       // clienteId -> {em, salvoAte, nome}: programacoes removidas no painel (v27)
     sentKeys: {},         // chave anti-duplicado -> {em, canal, resultado}
     attempts: {},         // chave -> {n, ultima}
     history: [],          // {id, em, clienteId, nome, telefone, canal, resultado, detalhe, messageId}
@@ -71,6 +72,7 @@ S.meta = Object.assign(estadoPadrao().meta, S.meta || {});
    caia no mesmo minuto; na primeira subida desta versao zera o intervalo. */
 if (!S.horaExataV1) { S.intervalMinSec = 0; S.intervalMaxSec = 0; S.horaExataV1 = true; }
 if (!S.meta.verifyToken) S.meta.verifyToken = rand(18);
+if (!S.cancelados || typeof S.cancelados !== 'object') S.cancelados = {};
 let saveT = null;
 function save() {
   clearTimeout(saveT);
@@ -164,6 +166,7 @@ function programacoes(hoje) {
     if (!c.telefone) continue;
     if (S.optouts[c.telefone]) continue;
     const b = c.bot || {};
+    if (S.cancelados[c.id]) continue;  // removido no painel (v27): nao programa nem envia
     if (b.ativo === false) continue;  // mensagens desativadas p/ este cliente (app v24; sem o campo = ativado)
     if (Array.isArray(b.caixas)) {
       const parcelas = (Array.isArray(c.parcelas) && c.parcelas.length)
@@ -534,13 +537,21 @@ function proximoEnvio() {
 }
 function statusPublico() {
   const hoje = agoraSP().date;
+  const todasProximas = programacoes(hoje).filter(p => p.sendDate >= hoje && !p.jaEnviado);
+  const porUsuario = new Map();
+  for (const p of todasProximas) {
+    const u = porUsuario.get(p.cliente.id) || { clienteId: p.cliente.id, nome: p.cliente.nome, aluno: p.cliente.aluno || '', quantidade: 0 };
+    u.quantidade++; porUsuario.set(p.cliente.id, u);
+  }
   return {
     paused: S.paused, mock: MOCK, versaoServidor: VERSAO_SERVIDOR, proximoEnvio: proximoEnvio(), autoUpdate: updateStatus,
     meuNumero: { status: wa.status, numero: wa.numero, erro: wa.erro, temQr: !!wa.qrDataUrl },
     oficial: { configurado: metaConfigurado(), phoneNumberId: S.meta.phoneNumberId, tokenFinal: S.meta.token ? '••••' + S.meta.token.slice(-4) : '', graphVersion: S.meta.graphVersion, mode: S.meta.mode, templateName: S.meta.templateName, templateLang: S.meta.templateLang, templateParams: S.meta.templateParams, verifyToken: S.meta.verifyToken },
     sync: S.sync ? { recebidoEm: S.sync.recebidoEm, clientes: (S.sync.clientes || []).length, config: S.sync.config } : null,
     clientes: S.sync ? S.sync.clientes : [],
-    proximas: programacoes(hoje).filter(p => p.sendDate >= hoje && !p.jaEnviado).slice(0, 50).map(p => ({ nome: p.cliente.nome, aluno: p.cliente.aluno, telefone: p.cliente.telefone, data: p.sendDate, hora: p.time + ':00', espacadoMin: p.espacadoMin || 0, programadoPara: new Date(p.epoch).toISOString(), canal: p.cfg.channel, caixa: p.caixa ? p.caixa.nome : '', parcela: p.parcela ? (p.parcela.numero + '/' + p.parcela.total) : '', vencimento: p.parcela.vencimento, valor: p.parcela.valor })),
+    proximasTotal: todasProximas.length,
+    proximasUsuarios: [...porUsuario.values()],
+    proximas: todasProximas.slice(0, 50).map(p => ({ clienteId: p.cliente.id, nome: p.cliente.nome, aluno: p.cliente.aluno, telefone: p.cliente.telefone, data: p.sendDate, hora: p.time + ':00', espacadoMin: p.espacadoMin || 0, programadoPara: new Date(p.epoch).toISOString(), canal: p.cfg.channel, caixa: p.caixa ? p.caixa.nome : '', parcela: p.parcela ? (p.parcela.numero + '/' + p.parcela.total) : '', vencimento: p.parcela.vencimento, valor: p.parcela.valor })),
     history: S.history.slice(0, 100).map(({ texto, ...h }) => h),
     optouts: Object.entries(S.optouts).map(([telefone, v]) => ({ telefone, em: v.em, origem: v.origem })),
     appToken: S.appToken, intervalMinSec: S.intervalMinSec, intervalMaxSec: S.intervalMaxSec,
@@ -593,7 +604,18 @@ const server = http.createServer(async (req, res) => {
       if ((req.headers.authorization || '') !== 'Bearer ' + S.appToken) return json(res, 401, { erro: 'token do app invalido' });
       const b = await bodyJSON(req);
       if (!b || !Array.isArray(b.clientes) || !b.config) return json(res, 400, { erro: 'payload invalido' });
-      S.sync = { recebidoEm: nowISO(), config: b.config, clientes: b.clientes.map(c => ({ ...c, telefone: normPhone(c.telefone) })) };
+      const clientesNovos = b.clientes.map(c => ({ ...c, telefone: normPhone(c.telefone) }));
+      /* Remocao feita no painel (v27) NAO volta com sincronizacao comum:
+         so volta se o cliente foi SALVO de novo no app depois da remocao
+         (bot.salvoEm novo, maior que o conhecido na remocao e posterior a
+         ela). Sync antigo/repetido ou de outro aparelho sem salvar de novo
+         nao desfaz a remocao. */
+      for (const c of clientesNovos) {
+        const canc = S.cancelados[c.id];
+        const salvoEm = +(c.bot && c.bot.salvoEm) || 0;
+        if (canc && salvoEm > (canc.salvoAte || 0) && salvoEm > Date.parse(canc.em)) delete S.cancelados[c.id];
+      }
+      S.sync = { recebidoEm: nowISO(), config: b.config, clientes: clientesNovos };
       save();
       setTimeout(() => runScheduler(false).catch(e => console.error(e)), 100);
       if ((+b.versao || 0) > VERSAO_SERVIDOR) setTimeout(() => conferirAtualizacao('app mais novo sincronizou').catch(() => {}), 300);
@@ -650,6 +672,27 @@ const server = http.createServer(async (req, res) => {
         if (!b.novaSenha || String(b.novaSenha).length < 6) return json(res, 400, { erro: 'senha com pelo menos 6 caracteres' });
         S.adminPassHash = sha(b.novaSenha); save(); return json(res, 200, { ok: true });
       }
+      if (p === '/api/admin/proximas/remover' && req.method === 'POST') {
+        const b = await bodyJSON(req);
+        const id = String(b.clienteId || '');
+        const cliente = ((S.sync && S.sync.clientes) || []).find(c => String(c.id) === id);
+        if (!cliente) return json(res, 404, { erro: 'usuário não encontrado nas programações' });
+        const hoje = agoraSP().date;
+        const removidas = programacoes(hoje).filter(x => x.cliente.id === cliente.id && x.sendDate >= hoje && !x.jaEnviado).length;
+        S.cancelados[cliente.id] = { em: nowISO(), salvoAte: +(cliente.bot && cliente.bot.salvoEm) || 0, nome: cliente.nome || '' };
+        save(); agendarProximo();
+        return json(res, 200, { ok: true, removidas, nome: cliente.nome || '' });
+      }
+      if (p === '/api/admin/proximas/remover-todos' && req.method === 'POST') {
+        const hoje = agoraSP().date;
+        const futuras = programacoes(hoje).filter(x => x.sendDate >= hoje && !x.jaEnviado);
+        const usuarios = new Set(futuras.map(x => x.cliente.id)).size;
+        for (const cliente of (S.sync && S.sync.clientes) || []) {
+          S.cancelados[cliente.id] = { em: nowISO(), salvoAte: +(cliente.bot && cliente.bot.salvoEm) || 0, nome: cliente.nome || '' };
+        }
+        save(); agendarProximo();
+        return json(res, 200, { ok: true, removidas: futuras.length, usuarios });
+      }
       if (p === '/api/admin/optout/remove' && req.method === 'POST') { const b = await bodyJSON(req); delete S.optouts[normPhone(b.telefone)]; save(); return json(res, 200, { ok: true }); }
       if (p === '/api/admin/run-now' && req.method === 'POST') { const r = await runScheduler(true); return json(res, 200, { ok: true, ...r }); }
       return json(res, 404, { erro: 'rota nao encontrada' });
@@ -665,6 +708,7 @@ body{font-family:system-ui,sans-serif;background:#eef3f1;color:#14201c;margin:0;
 label{display:block;font-size:13px;color:#5b6b64;margin:12px 0 5px}input,select,textarea{width:100%;box-sizing:border-box;border:1px solid #d8e2dd;border-radius:12px;padding:12px;font-size:16px;background:#f7faf8}
 button{background:#1f6f5c;color:#fff;border:0;border-radius:12px;padding:12px 18px;font-weight:700;margin-top:12px;cursor:pointer}
 button.alt{background:#fff;color:#14201c;border:1px solid #d8e2dd}button.danger{background:#fbe3e0;color:#c0392b}
+button.pequeno{padding:6px 10px;font-size:13px;margin-top:6px}button:disabled{opacity:.45;cursor:default}
 .pill{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700;background:#fdf0d5;color:#a86a00}
 .pill.ok{background:#e0f3e9;color:#1f8f5f}.pill.bad{background:#fbe3e0;color:#c0392b}
 table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:7px 6px;border-top:1px solid #e4ece8;vertical-align:top}
@@ -715,7 +759,10 @@ Webhook para cadastrar na Meta: <code id="webhookUrl"></code> · Verify token: <
 <div><label>Intervalo máximo (s) — 0 = hora exata</label><input id="intMax" type="number" min="0"></div></div>
 <button class="alt" onclick="salvarSettings()">Salvar intervalos</button></div>
 
-<div class="card"><h3>🗓️ Próximas mensagens programadas</h3><div id="proximas"></div></div>
+<div class="card"><h3>🗓️ Próximas mensagens programadas</h3>
+<button class="danger" id="btnRemoverTodos" onclick="removerTodos()">Remover todos</button>
+<div class="hint">Remover cancela só os envios programados — não apaga cliente, parcelas nem dados do app. Para voltar: abra o cliente no app, deixe "Enviar mensagens para este cliente" <b>Ativado</b> e toque em <b>Salvar</b>.</div>
+<div id="proximas"></div></div>
 <div class="card"><h3>👥 Clientes sincronizados</h3><div id="clientes"></div></div>
 <div class="card"><h3>🚫 Pediram para parar (PARAR)</h3><div id="optouts"></div></div>
 <div class="card"><h3>🧾 Histórico de envios</h3><div id="historico"></div></div>
@@ -746,7 +793,10 @@ async function carregar(){
   $('appUrl').value=location.origin;$('appToken').value=ST.appToken;
   $('intMin').value=ST.intervalMinSec;$('intMax').value=ST.intervalMaxSec;
   const canalNome=c=>({meu:'meu número',oficial:'oficial',meu_oficial:'meu número (oficial de reserva)',oficial_meu:'oficial (meu número de reserva)'}[c]||c||'—');
-  $('proximas').innerHTML=ST.proximas.length?ST.proximas.map(p=>'<div class="item"><b>'+esc(p.data.split('-').reverse().join('/'))+' às '+esc(p.hora)+'</b> · '+esc(p.nome)+(p.aluno?' ('+esc(p.aluno)+')':'')+'<div class="linha"><span class="pill ok">'+esc(p.caixa||'—')+'</span> '+esc(canalNome(p.canal))+'</div><div class="linha"><small>Parcela '+esc(p.parcela||'—')+' · vence '+esc(p.vencimento.split('-').reverse().join('/'))+' · R$ '+Number(p.valor).toFixed(2).replace('.',',')+(p.telefone?' · '+esc(p.telefone):'')+(p.espacadoMin?' · horário duplicado: sai +'+p.espacadoMin+'min':'')+'</small></div></div>').join(''):'<div class="hint">Nenhuma programada. Confira: Bot ativado no app, clientes com WhatsApp e mensagens Ativadas, dia e mensagem preenchidos nas caixas Vencimento/5º dia útil, parcela em aberto, e sincronização feita.</div>';
+  const qtdUsuario={};(ST.proximasUsuarios||[]).forEach(u=>qtdUsuario[u.clienteId]=u.quantidade);
+  $('btnRemoverTodos').textContent='Remover todos'+(ST.proximasTotal?' ('+ST.proximasTotal+')':'');
+  $('btnRemoverTodos').disabled=!ST.proximasTotal;
+  $('proximas').innerHTML=ST.proximas.length?ST.proximas.map(p=>'<div class="item"><b>'+esc(p.data.split('-').reverse().join('/'))+' às '+esc(p.hora)+'</b> · '+esc(p.nome)+(p.aluno?' ('+esc(p.aluno)+')':'')+'<div class="linha"><span class="pill ok">'+esc(p.caixa||'—')+'</span> '+esc(canalNome(p.canal))+'</div><div class="linha"><small>Parcela '+esc(p.parcela||'—')+' · vence '+esc(p.vencimento.split('-').reverse().join('/'))+' · R$ '+Number(p.valor).toFixed(2).replace('.',',')+(p.telefone?' · '+esc(p.telefone):'')+(p.espacadoMin?' · horário duplicado: sai +'+p.espacadoMin+'min':'')+'</small></div><button class="danger pequeno" data-remover-usuario="'+esc(p.clienteId)+'" data-nome="'+esc(p.nome)+'" data-qtd="'+(qtdUsuario[p.clienteId]||0)+'" onclick="removerUsuario(this)">Remover deste usuário</button></div>').join('')+(ST.proximasTotal>ST.proximas.length?'<div class="hint">Mostrando as '+ST.proximas.length+' primeiras de '+ST.proximasTotal+' programadas. "Remover todos" e "Remover deste usuário" removem todas, não só as da tela.</div>':''):'<div class="hint">Nenhuma programada. Confira: Bot ativado no app, clientes com WhatsApp e mensagens Ativadas, dia e mensagem preenchidos nas caixas Vencimento/5º dia útil, parcela em aberto, e sincronização feita.</div>';
   $('clientes').innerHTML=ST.clientes.length?'<table><tr><th>Cliente</th><th>WhatsApp</th><th>Situação</th><th>Próxima parcela</th></tr>'+ST.clientes.map(c=>'<tr><td>'+esc(c.nome)+(c.aluno?' ('+esc(c.aluno)+')':'')+'</td><td>'+(c.telefone?esc(c.telefone):'<b>sem número</b>')+'</td><td>'+esc(c.situacao)+'</td><td>'+(c.parcela?esc(c.parcela.vencimento.split('-').reverse().join('/'))+' · R$ '+Number(c.parcela.valor).toFixed(2).replace('.',','):'—')+'</td></tr>').join('')+'</table>':'<div class="hint">Nenhum cliente sincronizado ainda.</div>';
   $('optouts').innerHTML=ST.optouts.length?ST.optouts.map(o=>'<p>'+esc(o.telefone)+' · '+esc(new Date(o.em).toLocaleString('pt-BR'))+' ('+esc(o.origem)+') <button class="alt" onclick="reativar(\\''+esc(o.telefone)+'\\')">Voltar a receber</button></p>').join(''):'<div class="hint">Ninguém pediu para parar.</div>';
   const fmtH=iso=>iso?new Date(iso).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—';
@@ -763,6 +813,21 @@ async function runNow(){const r=await api('/api/admin/run-now','POST',{});alert(
 async function novoToken(){if(!confirm('Gerar novo token? O app para de sincronizar até colar o novo.'))return;await api('/api/admin/token/regenerate','POST',{});carregar()}
 async function salvarSettings(){await api('/api/admin/settings','POST',{intervalMinSec:+$('intMin').value,intervalMaxSec:+$('intMax').value});alert('Intervalos salvos ✓')}
 async function trocarSenha(){await api('/api/admin/password','POST',{novaSenha:$('novaSenha').value});alert('Senha trocada ✓')}
+async function removerUsuario(btn){
+  const nome=btn.dataset.nome||'este usuário',qtd=+btn.dataset.qtd||0;
+  if(!confirm('Remover TODAS as mensagens programadas de '+nome+(qtd?' ('+qtd+' envio(s))':'')+'?\n\nNão apaga o cliente nem as parcelas — só cancela os envios. Para voltar, abra o cliente no app, deixe "Enviar mensagens para este cliente" Ativado e toque em Salvar.'))return;
+  try{const r=await api('/api/admin/proximas/remover','POST',{clienteId:btn.dataset.removerUsuario});
+    alert('Removidas '+r.removidas+' mensagem(ns) programada(s) de '+nome+' ✓');carregar();
+  }catch(e){alert('Não removeu: '+e.message)}
+}
+async function removerTodos(){
+  const total=(ST&&ST.proximasTotal)||0,usuarios=(ST&&ST.proximasUsuarios||[]).length;
+  if(!total)return;
+  if(!confirm('Remover TODAS as '+total+' mensagens programadas de todos os usuários'+(usuarios?' ('+usuarios+' usuário(s))':'')+'?\n\nNão apaga clientes nem parcelas — só cancela os envios. Para voltar, abra cada cliente no app, deixe "Enviar mensagens para este cliente" Ativado e toque em Salvar.'))return;
+  try{const r=await api('/api/admin/proximas/remover-todos','POST',{});
+    alert('Removidas '+r.removidas+' mensagem(ns) programada(s) de '+r.usuarios+' usuário(s) ✓');carregar();
+  }catch(e){alert('Não removeu: '+e.message)}
+}
 async function reativar(tel){await api('/api/admin/optout/remove','POST',{telefone:tel});carregar()}
 carregar();
 </script></body></html>`;
