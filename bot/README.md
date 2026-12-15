@@ -453,7 +453,7 @@ Na aba **Bot**, lista **Mensagens de cada cliente**, toque em **Editar** no
 cliente (também dá pelo cadastro normal do cliente). Na tela de Editar:
 
 1. **WhatsApp com DDD:** o número dele, para onde as mensagens vão.
-2. **Chave Pix deste cliente (vai junto com a mensagem):** a chave Pix
+2. **Chave pix que será enviada para o cliente:** a chave Pix
    **dele** — cada cliente tem a sua. Ela é **pré-definida** aqui uma vez e
    **vai automaticamente junto com a mensagem**, no fim, nas **duas caixas**
    (Vencimento e 5º dia útil), mesmo que você não escreva nada no texto:
