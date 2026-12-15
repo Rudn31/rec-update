@@ -34,7 +34,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const MOCK = process.env.MOCK === '1';
 const MOCK_FAIL = process.env.MOCK_FAIL_CHANNEL || '';
 const TZ = 'America/Sao_Paulo';
-const VERSAO_SERVIDOR = 29; // exposta no painel e na sincronizacao (app detecta servidor antigo)
+const VERSAO_SERVIDOR = 30; // exposta no painel e na sincronizacao (app detecta servidor antigo)
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const WA_DIR = path.join(DATA_DIR, 'wa-session');
@@ -853,7 +853,7 @@ async function salvarSettings(){await api('/api/admin/settings','POST',{interval
 async function trocarSenha(){await api('/api/admin/password','POST',{novaSenha:$('novaSenha').value});alert('Senha trocada ✓')}
 async function removerUsuario(btn){
   const nome=btn.dataset.nome||'este usuário',qtd=+btn.dataset.qtd||0;
-  if(!confirm('Remover TODAS as mensagens programadas de '+nome+(qtd?' ('+qtd+' envio(s))':'')+'?\n\nNão apaga o cliente nem as parcelas — só cancela os envios. Para voltar, abra o cliente no app, deixe "Enviar mensagens para este cliente" Ativado e toque em Salvar.'))return;
+  if(!confirm('Remover TODAS as mensagens programadas de '+nome+(qtd?' ('+qtd+' envio(s))':'')+'?\\n\\nNão apaga o cliente nem as parcelas — só cancela os envios. Para voltar, abra o cliente no app, deixe "Enviar mensagens para este cliente" Ativado e toque em Salvar.'))return;
   try{const r=await api('/api/admin/proximas/remover','POST',{clienteId:btn.dataset.removerUsuario});
     alert('Removidas '+r.removidas+' mensagem(ns) programada(s) de '+nome+' ✓');carregar();
   }catch(e){alert('Não removeu: '+e.message)}
@@ -861,7 +861,7 @@ async function removerUsuario(btn){
 async function removerTodos(){
   const total=(ST&&ST.proximasTotal)||0,usuarios=(ST&&ST.proximasUsuarios||[]).length;
   if(!total)return;
-  if(!confirm('Remover TODAS as '+total+' mensagens programadas de todos os usuários'+(usuarios?' ('+usuarios+' usuário(s))':'')+'?\n\nNão apaga clientes nem parcelas — só cancela os envios. Para voltar, abra cada cliente no app, deixe "Enviar mensagens para este cliente" Ativado e toque em Salvar.'))return;
+  if(!confirm('Remover TODAS as '+total+' mensagens programadas de todos os usuários'+(usuarios?' ('+usuarios+' usuário(s))':'')+'?\\n\\nNão apaga clientes nem parcelas — só cancela os envios. Para voltar, abra cada cliente no app, deixe "Enviar mensagens para este cliente" Ativado e toque em Salvar.'))return;
   try{const r=await api('/api/admin/proximas/remover-todos','POST',{});
     alert('Removidas '+r.removidas+' mensagem(ns) programada(s) de '+r.usuarios+' usuário(s) ✓');carregar();
   }catch(e){alert('Não removeu: '+e.message)}

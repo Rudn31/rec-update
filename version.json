@@ -1,1 +1,1 @@
-{"v": 29, "notes": "Bot: recuperacao de senha do painel pela senha do servidor + sessao que nao cai no reinicio + mostrar/ocultar senha"}
+{"v": 30, "notes": "Bot: correcao do script do painel que travava os botoes de login (Mostrar/Entrar)"}
