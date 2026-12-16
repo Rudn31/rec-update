@@ -98,8 +98,12 @@ pedir_chave() {
 TMP="$(mktemp -d)" || falhar "sem espaco/permissao para temporario. Nada foi instalado."
 trap 'rm -rf "$TMP"' EXIT
 
+case "$(uname -m)" in
+  aarch64|arm64) PACOTE_ARQ="pacote-arm64.enc" ;;
+  *) PACOTE_ARQ="pacote.enc" ;;
+esac
 dizer "Baixando o pacote criptografado do painel..."
-baixar "$BASE_PACOTE/pacote.enc" "$TMP/pacote.enc" && [ -s "$TMP/pacote.enc" ] || \
+baixar "$BASE_PACOTE/$PACOTE_ARQ" "$TMP/pacote.enc" && [ -s "$TMP/pacote.enc" ] || \
   falhar "nao consegui baixar o pacote (sem internet na VPS?). Nada foi instalado."
 baixar "$BASE_PACOTE/versao.txt" "$TMP/versao.txt" >/dev/null 2>&1 || true
 [ -s "$TMP/versao.txt" ] && dizer "Versao do pacote: $(tr -cd '0-9.' < "$TMP/versao.txt")"
