@@ -1,68 +1,49 @@
-# 🔗 Link instalador — Painel Web SSHPLUS (sem token)
+# 🔗 Instalar o Painel Web SSHPLUS
 
-Instalador **sem token GitHub**, com dois regimes pelo que você cola
-no terminal da VPS (fica oculto):
-
-- **Cliente:** cole o **código de licença** recebido do dono. O
-  instalador valida o código no servidor, baixa o pacote do cliente
-  criptografado (`pacote-cliente.enc`) e instala. São **30 dias de
-  teste grátis** (o painel mostra quantos dias restam) e depois um
-  **pagamento único via Pix** dentro do próprio painel libera para
-  sempre — sem mensalidade.
-- **Dono:** aperte **Enter** no código e cole a **chave secreta**. O
-  pacote do dono (`pacote.enc`, AES-256) só abre com ela e a
-  instalação é liberada para sempre. **Quem tiver só o link, sem
-  código válido nem a chave, não instala nada.**
-
-Pré-requisito: VPS Ubuntu 18.04+ / Debian 10+ com a script SSHPLUS já
-instalada. Cada VPS gera a própria senha do painel. Três modelos
-visuais no painel — **NASA**, **SPACEX** e **MATRIX** — com seletor
-para trocar quando quiser.
-
-## Qualquer VPS — acesso direto pelo IP
+Um comando só, na VPS (Ubuntu 18.04+ / Debian 10+ com a script
+SSHPLUS já instalada):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Rudn31/rec-update/main/sshplus-painel-web/instalar.sh | sudo bash
 ```
 
-Cole o **código de licença** (cliente) ou Enter + **chave secreta**
-(dono), anote a senha do painel mostrada no final e abra
-`http://IP_DA_VPS:8897`. Se não abrir, libere a porta 8897 no
-firewall da nuvem (Azure/AWS/etc.).
+## Cliente (código de licença)
 
-Cliente direto ao código: acrescente `-s -- --cliente` no fim.
-Dono direto à chave: `-s -- --dono`.
+1. Cole o comando no terminal da sua VPS.
+2. Quando pedir, cole o **código de licença** recebido (fica oculto).
+3. No fim aparecem o **Link do painel** e a **Senha do painel**:
+   anote a senha, abra o link e entre.
 
-## VPS principal — domínio/túnel HTTPS
+São **30 dias de teste grátis**; depois, **um pagamento único via
+Pix** dentro do próprio painel libera para sempre, sem mensalidade.
+Para acessar depois pelo painel RECNET: menu **Criar painel web**,
+cole o link em **Endereço da minha instalação**, salve e use o menu
+**Acessar painel web**.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/Rudn31/rec-update/main/sshplus-painel-web/instalar.sh | sudo bash -s -- --local
-```
+## Dono (chave secreta)
 
-Escuta só em `127.0.0.1:8897`, para a rota do túnel Cloudflare
-(ex.: `sshplus.recnetvpn.com → http://localhost:8897`), com cadeado.
+1. Cole o mesmo comando no terminal da VPS.
+2. No código de licença, aperte **Enter** (vazio).
+3. Cole a **chave secreta** (fica oculta; ela fica guardada só no
+   repositório privado do dono — nunca compartilhe).
+4. No fim aparecem **Link do painel** e **Senha do painel**.
 
-## Licença do cliente (teste + Pix único)
+## VPS principal (domínio/túnel HTTPS)
 
-- Código inválido, já vinculado a outra VPS ou revogado: erro claro
-  e **nada é instalado**.
-- No teste, um aviso no topo do painel mostra os dias restantes e o
-  botão **Pagar agora** (dá para pagar antes de vencer).
-- Teste vencido: o painel mostra a tela de pagamento (login continua
-  funcionando; conexões e dados não são apagados). **Gerar Pix**
-  mostra QR Code + copia-e-cola; pagou, libera sozinho na tela.
-- Reinstalar na mesma VPS não pede o código de novo e preserva
-  senha, dados e licença. A autoatualização funciona sozinha.
+Mesmo comando com `-s -- --local` no fim — escuta só em
+`127.0.0.1:8897` para o túnel/domínio com cadeado. Sem isso, o acesso
+é direto pelo IP: `http://IP_DA_VPS:8897` (libere a porta 8897 no
+firewall da nuvem se não abrir).
 
-## Chave secreta (dono)
+## Depois de instalado
 
-- Colar **só na VPS**, quando o instalador pedir. Guardar num lugar
-  seguro: sem ela, uma VPS nova do dono não instala.
-- Depois da primeira instalação ela fica guardada só na VPS
-  (`/etc/sshplus-painel.env`, permissão 600): o link não pede de novo
-  e a **autoatualização funciona sozinha, sem token**.
-- Chave errada = erro claro e nada é instalado.
-- Perdeu a chave? Numa VPS já instalada:
-  `grep SSHPLUS_PAINEL_CHAVE /etc/sshplus-painel.env`
-- `versao.txt` ao lado mostra a versão pública do pacote do dono;
-  `versao-cliente.txt`, a do pacote do cliente.
+- **Atualiza sozinho** a cada ~5 minutos; é só recarregar a página.
+  Não chegou? Rode o comando de instalação de novo — preserva senha,
+  licença/chave, modelo e dados.
+- **Trocar a senha:** menu ☰ do painel → **🔑 Trocar senha do painel**.
+- Três modelos visuais — **NASA**, **SPACEX** e **MATRIX** — com
+  seletor no topo da tela principal.
+
+Os pacotes nesta pasta são criptografados: sem código de licença
+válido ou sem a chave secreta, nada instala. `versao.txt` /
+`versao-cliente.txt` mostram a versão atual dos pacotes.
