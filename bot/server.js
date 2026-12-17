@@ -34,7 +34,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const MOCK = process.env.MOCK === '1';
 const MOCK_FAIL = process.env.MOCK_FAIL_CHANNEL || '';
 const TZ = 'America/Sao_Paulo';
-const VERSAO_SERVIDOR = 32; // exposta no painel e na sincronizacao (app detecta servidor antigo)
+const VERSAO_SERVIDOR = 33; // exposta no painel e na sincronizacao (app detecta servidor antigo)
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const WA_DIR = path.join(DATA_DIR, 'wa-session');
@@ -704,10 +704,25 @@ const server = http.createServer(async (req, res) => {
       }
       if (p === '/api/admin/token/regenerate' && req.method === 'POST') { S.appToken = rand(24); save(); return json(res, 200, { ok: true, appToken: S.appToken }); }
       if (p === '/api/admin/password' && req.method === 'POST') {
+        /* trocar senha do painel (v33): exige a senha atual — vale a senha
+           do painel ou a de recuperacao do /etc/rec-bot.env (ADMIN_PASSWORD,
+           sem expor valor). Grava so o hash novo no state (saveNow): token,
+           sessao, historico e programacoes ficam intactos, e autoupdate/
+           reinstalacao nao revertem (state.json e preservado). A sessao
+           atual continua valida (sessionSecret nao muda). */
         const b = await bodyJSON(req);
-        if (!b.novaSenha || String(b.novaSenha).trim().length < 6) return json(res, 400, { erro: 'senha com pelo menos 6 caracteres' });
-        S.adminPassHash = sha(String(b.novaSenha).trim());
-        S.sessionSecret = rand(32); // invalida sessoes antigas
+        const atual = String(b.senhaAtual || '').trim();
+        const nova = String(b.novaSenha || '').trim();
+        const confirmacao = String(b.confirmacao != null ? b.confirmacao : (b.confirmarSenha || '')).trim();
+        const igual = (a, c) => a.length === c.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(c));
+        const hAtual = sha(atual);
+        const senhaServidor = process.env.ADMIN_PASSWORD || '';
+        const atualOk = !!atual && (igual(hAtual, String(S.adminPassHash || '')) || (!!senhaServidor && igual(hAtual, sha(senhaServidor))));
+        if (!atualOk) return json(res, 401, { erro: 'Senha atual incorreta. Confira e tente de novo.' });
+        if (nova.length < 6) return json(res, 400, { erro: 'A nova senha precisa de pelo menos 6 caracteres.' });
+        if (nova !== confirmacao) return json(res, 400, { erro: 'A confirmação não é igual à nova senha. Digite as duas iguais.' });
+        if (igual(sha(nova), hAtual)) return json(res, 400, { erro: 'A nova senha é igual à atual. Escolha uma diferente.' });
+        S.adminPassHash = sha(nova);
         saveNow(); novaSessao(res, req); return json(res, 200, { ok: true });
       }
       if (p === '/api/admin/proximas/remover' && req.method === 'POST') {
@@ -777,7 +792,17 @@ code{background:#eef3f1;padding:2px 6px;border-radius:6px;word-break:break-all}i
 <button class="alt" onclick="carregar()">🔄 Atualizar</button>
 <button class="alt" id="btnPause" onclick="pausar()">Pausar envios</button>
 <button class="alt" onclick="runNow()">Verificar envios agora</button>
+<button class="alt" onclick="abrirTrocarSenha()">🔑 Trocar senha do painel</button>
 <div class="hint">⏰ Hora exata: cada cliente recebe no segundo 00 do horário dele (fuso America/Sao_Paulo). Confira no histórico: programado x enviado.</div></div>
+
+<div class="card" id="trocarSenhaCard" style="display:none"><h3>🔑 Trocar senha do painel</h3>
+<label>Senha atual</label><input id="senhaAtual" type="password" autocomplete="current-password"><button class="alt" onclick="verCampo('senhaAtual',this)">Mostrar</button>
+<label>Nova senha (pelo menos 6 caracteres)</label><input id="novaSenha" type="password" autocomplete="new-password"><button class="alt" onclick="verCampo('novaSenha',this)">Mostrar</button>
+<label>Confirmar nova senha</label><input id="confirmarSenha" type="password" autocomplete="new-password"><button class="alt" onclick="verCampo('confirmarSenha',this)">Mostrar</button>
+<div class="hint">Vale só para entrar neste painel do bot. Você continua conectado aqui; no próximo login, use a nova senha. Se esquecer, a senha de recuperação da instalação continua valendo.</div>
+<button onclick="trocarSenha()">Salvar nova senha</button>
+<button class="alt" onclick="fecharTrocarSenha()">Cancelar</button>
+<div class="hint" id="trocarSenhaRes"></div></div>
 
 <div class="card"><h3>📱 Meu número (QR Code)</h3><div id="waStatus"></div><div id="qrBox"></div>
 <div class="hint">No celular: WhatsApp → Aparelhos conectados → Conectar um aparelho → leia o QR. O número fica conectado aqui; se desconectar no celular, leia o QR de novo.</div>
@@ -821,8 +846,6 @@ Webhook para cadastrar na Meta: <code id="webhookUrl"></code> · Verify token: <
 <div class="card"><h3>🧾 Histórico de envios</h3>
 <button class="danger" id="btnApagarHistorico" onclick="apagarHistorico()">Apagar todo o histórico</button>
 <div id="historico"></div></div>
-<div class="card"><h3>🔑 Trocar senha do painel</h3><label>Nova senha</label><input id="novaSenha" type="password">
-<button class="alt" onclick="trocarSenha()">Trocar senha</button></div>
 </div><div class="hint" style="text-align:center;margin:16px 0">Servidor do bot v__VERSAO__</div></div>
 <script>
 const $=id=>document.getElementById(id);
@@ -871,7 +894,17 @@ async function pausar(){await api('/api/admin/pause','POST',{paused:!(ST&&ST.pau
 async function runNow(){const r=await api('/api/admin/run-now','POST',{});alert('Verificação feita: '+r.enviados+' enviado(s), '+r.verificados+' devido(s)'+(r.erros.length?'\\nErros: '+r.erros.join('; '):''));carregar()}
 async function novoToken(){if(!confirm('Gerar novo token? O app para de sincronizar até colar o novo.'))return;await api('/api/admin/token/regenerate','POST',{});carregar()}
 async function salvarSettings(){await api('/api/admin/settings','POST',{intervalMinSec:+$('intMin').value,intervalMaxSec:+$('intMax').value});alert('Intervalos salvos ✓')}
-async function trocarSenha(){await api('/api/admin/password','POST',{novaSenha:$('novaSenha').value});alert('Senha trocada ✓')}
+function verCampo(id,btn){const i=$(id);const mostrar=i.type==='password';i.type=mostrar?'text':'password';btn.textContent=mostrar?'Ocultar':'Mostrar'}
+function abrirTrocarSenha(){const c=$('trocarSenhaCard');c.style.display='block';$('trocarSenhaRes').textContent='';c.scrollIntoView({behavior:'smooth',block:'start'});$('senhaAtual').focus()}
+function fecharTrocarSenha(){$('trocarSenhaCard').style.display='none';$('senhaAtual').value='';$('novaSenha').value='';$('confirmarSenha').value='';$('trocarSenhaRes').textContent=''}
+async function trocarSenha(){
+  const res=$('trocarSenhaRes');res.style.color='#c0392b';res.textContent='';
+  try{
+    await api('/api/admin/password','POST',{senhaAtual:$('senhaAtual').value,novaSenha:$('novaSenha').value,confirmacao:$('confirmarSenha').value});
+    $('senhaAtual').value='';$('novaSenha').value='';$('confirmarSenha').value='';
+    res.style.color='#1f8f5f';res.textContent='Senha trocada ✓ No próximo login, use a nova senha.';
+  }catch(e){res.textContent='⚠ '+e.message}
+}
 async function removerUsuario(btn){
   const nome=btn.dataset.nome||'este usuário',qtd=+btn.dataset.qtd||0;
   if(!confirm('Remover TODAS as mensagens programadas de '+nome+(qtd?' ('+qtd+' envio(s))':'')+'?\\n\\nNão apaga o cliente nem as parcelas — só cancela os envios. Para voltar, abra o cliente no app, deixe "Enviar mensagens para este cliente" Ativado e toque em Salvar.'))return;

@@ -669,9 +669,12 @@ sudo cat /etc/rec-bot.env
 ```
 
 Anote a senha e o token. Não mande foto dessa tela para ninguém. Se quiser
-trocar a senha, entre no painel e use a opção de trocar senha; para gerar um
-token novo do app, use **regenerar token** no painel e cole o token novo na
-aba Bot do aplicativo (o antigo para de funcionar).
+trocar a senha, entre no painel e toque em **🔑 Trocar senha do painel**
+(botão no cartão Status): informe a senha atual, a nova senha e a
+confirmação (botões **Mostrar/Ocultar** em cada campo) e toque em **Salvar
+nova senha**. Você continua conectado; no próximo login, use a nova senha.
+Para gerar um token novo do app, use **regenerar token** no painel e cole o
+token novo na aba Bot do aplicativo (o antigo para de funcionar).
 
 **Recuperação de senha (v29):** a senha da linha `ADMIN_PASSWORD` do
 `/etc/rec-bot.env` é a **chave de recuperação** do painel — ela **sempre
@@ -682,7 +685,8 @@ normalmente. Para **invalidar** a senha antiga do arquivo, edite o
 `/etc/rec-bot.env` na VPS trocando o valor de `ADMIN_PASSWORD` e reinicie o
 serviço (`sudo systemctl restart rec-bot`). O login do painel fica guardado
 por **30 dias** no navegador e **não cai** quando o servidor reinicia ou se
-atualiza sozinho; trocar a senha no painel derruba as sessões antigas. No
+atualiza sozinho; trocar a senha no painel (v33) mantém a sua sessão atual
+conectada. No
 campo de senha do login tem botão **Mostrar/Ocultar**, e espaço acidental no
 começo/fim ao colar não reprova a senha.
 
