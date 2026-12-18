@@ -37,7 +37,7 @@ firewall da nuvem se não abrir).
 
 ## Depois de instalado
 
-- **Atualiza sozinho** a cada ~5 minutos; é só recarregar a página.
+- **Atualiza sozinho** a cada ~2 minutos; é só recarregar a página.
   Não chegou? Rode o comando de instalação de novo — preserva senha,
   licença/chave, modelo e dados.
 - **Trocar a senha:** menu ☰ do painel → **🔑 Trocar senha do painel**.
