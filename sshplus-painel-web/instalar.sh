@@ -229,11 +229,26 @@ if [ "$REGIME" = "cliente" ]; then
   fi
 
   dizer "Validando o codigo de licenca..."
-  HTTP_CODIGO="$(curl -sS --connect-timeout 10 --max-time 30 \
-    -o "$TMP/ativar-resp.json" -w '%{http_code}' \
-    -H 'Content-Type: application/json' \
-    --data-binary "@$TMP/ativar.json" \
-    "$LICENCA_API/api/licenca-painel/ativar" 2>/dev/null || echo 000)"
+  # Servidor pode demorar (VPS pequena/ocupada): tenta de novo em
+  # falha de rede, 429 e 5xx, com timeout folgado. Resposta limpa
+  # (200/403/404/409) nao repete. Ativar e idempotente na mesma
+  # instalacao, entao repetir nao consome o codigo.
+  HTTP_CODIGO="000"; TENTATIVA=1
+  while [ "$TENTATIVA" -le 4 ]; do
+    HTTP_CODIGO="$(curl -sS --connect-timeout 15 --max-time 60 \
+      -o "$TMP/ativar-resp.json" -w '%{http_code}' \
+      -H 'Content-Type: application/json' \
+      --data-binary "@$TMP/ativar.json" \
+      "$LICENCA_API/api/licenca-painel/ativar" 2>/dev/null || echo 000)"
+    case "$HTTP_CODIGO" in
+      200|400|403|404|409) break ;;
+    esac
+    if [ "$TENTATIVA" -lt 4 ]; then
+      dizer "Servidor de licenca demorou/nao respondeu (tentativa $TENTATIVA de 4). Tentando de novo..."
+      sleep $((TENTATIVA * 5))
+    fi
+    TENTATIVA=$((TENTATIVA + 1))
+  done
   rm -f "$TMP/ativar.json"
 
   # campos da resposta (python3 se houver; senao extracao simples)
@@ -298,6 +313,7 @@ for chave in ("status", "expira_em", "servidor_agora", "venda_ativa",
     404) falhar "codigo de licenca invalido. Confira o codigo recebido do dono e rode de novo. Nada foi instalado." ;;
     409) falhar "este codigo ja esta vinculado a outra instalacao. Fale com o dono. Nada foi instalado." ;;
     403) falhar "licenca revogada pelo dono. Fale com o dono. Nada foi instalado." ;;
+    429) falhar "muitas tentativas seguidas: aguarde alguns minutos e rode o mesmo comando de novo com o mesmo codigo. Nada foi instalado." ;;
     *)
       # rede/servidor fora: reinstalar na mesma VPS com a chave
       # guardada continua possivel; instalacao nova, nao
@@ -306,7 +322,7 @@ for chave in ("status", "expira_em", "servidor_agora", "venda_ativa",
         PACOTE_CHAVE="$PACOTE_CHAVE_GUARDADA"
         LIC_STATUS=""
       else
-        falhar "nao consegui validar o codigo (sem internet ou servidor fora). Confira a rede da VPS e rode de novo. Nada foi instalado."
+        falhar "o servidor de licenca nao respondeu depois de 4 tentativas (o codigo NAO foi recusado). Aguarde alguns minutos e rode o mesmo comando de novo com o mesmo codigo. Nada foi instalado."
       fi
       ;;
   esac
