@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<script>window.__skip=0;var APPVER=34;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);var _m=_o.h&&_o.h.match(/var APPVER=(\d+)/);var _hv=_m?parseInt(_m[1],10):0;if(_o.v>APPVER&&_hv===_o.v){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}else{localStorage.removeItem("rec_upd")}}}catch(e){try{localStorage.removeItem("rec_upd")}catch(_){}}</script>
+<script>window.__skip=0;var APPVER=35;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);var _m=_o.h&&_o.h.match(/var APPVER=(\d+)/);var _hv=_m?parseInt(_m[1],10):0;if(_o.v>APPVER&&_hv===_o.v){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}else{localStorage.removeItem("rec_upd")}}}catch(e){try{localStorage.removeItem("rec_upd")}catch(_){}}</script>
 
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6f5c">
@@ -174,6 +174,8 @@ select.in{appearance:auto}
     <button class="btn alt" id="botTokenShow" type="button">👁 Mostrar token</button>
     <button class="btn alt" id="botSaveConn">Salvar endereço e token</button>
     <button class="btn" id="botSync">🔄 Sincronizar agora</button>
+    <button class="btn alt" id="botRestore">♻️ Restaurar mães do bot</button>
+    <div class="hint">Se você desinstalou o app ou trocou de celular, isto traz de volta as mães/mensalidades que estavam sincronizadas no servidor do bot.</div>
     <div class="hint" id="botSyncStatus">Ainda não sincronizou.</div>
   </div>
   <div class="botcard">
@@ -954,6 +956,28 @@ $("botClients").onclick=e=>{const b=e.target.closest("[data-botedit]");if(b)open
 $("botTokenShow").onclick=()=>{const i=$("botToken"),mostrar=i.type==="password";i.type=mostrar?"text":"password";$("botTokenShow").textContent=mostrar?"🙈 Ocultar token":"👁 Mostrar token"};
 $("botSaveConn").onclick=()=>{botConn.url=botUrlNorm($("botUrl").value);$("botUrl").value=botConn.url;botConn.token=$("botToken").value.trim();botConnSave();toast("Endereço e token salvos ✓");botSync(true)};
 $("botSync").onclick=()=>{botConn.url=botUrlNorm($("botUrl").value);$("botUrl").value=botConn.url;botConn.token=$("botToken").value.trim();botConnSave();botSync(true)};
+$("botRestore").onclick=async()=>{
+  botConn.url=botUrlNorm($("botUrl").value);$("botUrl").value=botConn.url;botConn.token=$("botToken").value.trim();botConnSave();
+  const base=botBase();
+  if(!base||!botConn.token){toast("Preencha o endereço e o token do bot");return}
+  const btn=$("botRestore");btn.disabled=true;btn.textContent="Buscando no bot…";
+  try{
+    const r=await fetch(base+"/api/restaurar-app",{headers:{"Authorization":"Bearer "+botConn.token},cache:"no-store"});
+    const j=await r.json().catch(()=>({}));
+    if(r.status===401)throw new Error("token do app inválido — confira o token (ou regenere no painel do bot e cole o novo)");
+    if(r.status===404)throw new Error(j.erro||"nenhum cliente sincronizado no servidor do bot");
+    if(!r.ok||!Array.isArray(j.mothers))throw new Error(j.erro||("servidor respondeu "+r.status+" — confira se o painel do bot já está na v35"));
+    if(!j.mothers.length)throw new Error("nenhuma mãe sincronizada no servidor do bot");
+    const quando=j.recebidoEm?(" (sincronizado em "+new Date(j.recebidoEm).toLocaleString("pt-BR")+")"):"";
+    const aviso=S.mothers.length?("\n\n⚠ Você já tem "+S.mothers.length+" mãe(s) neste aparelho: restaurar SUBSTITUI a lista atual."):"";
+    if(!confirm("Restaurar "+j.mothers.length+" mãe(s) do bot"+quando+"?"+aviso))return;
+    S=migrate(JSON.parse(JSON.stringify({mothers:j.mothers,pay:{},van:S.van,bot:j.bot||{enabled:false}})));
+    persist();render();renderVan();renderBot();
+    toast("✓ "+S.mothers.length+" mãe(s) restaurada(s) do bot");
+    botSync(true);
+  }catch(e){toast("Não restaurou: "+((e&&e.message)||e));botConn.lastMsg="⚠ Não restaurou: "+((e&&e.message)||e);botConnSave();renderBotStatus()}
+  finally{btn.disabled=false;btn.textContent="♻️ Restaurar mães do bot"}
+};
 $("botSaveCfg").onclick=()=>{
   S.bot={enabled:$("botEnabled").checked};
   persist();toast(S.bot.enabled?"Bot ativado ✓":"Bot pausado");botSync(false);

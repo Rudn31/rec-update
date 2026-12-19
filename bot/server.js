@@ -34,7 +34,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const MOCK = process.env.MOCK === '1';
 const MOCK_FAIL = process.env.MOCK_FAIL_CHANNEL || '';
 const TZ = 'America/Sao_Paulo';
-const VERSAO_SERVIDOR = 34; // exposta no painel e na sincronizacao (app detecta servidor antigo)
+const VERSAO_SERVIDOR = 35; // exposta no painel e na sincronizacao (app detecta servidor antigo)
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const WA_DIR = path.join(DATA_DIR, 'wa-session');
@@ -645,6 +645,44 @@ const server = http.createServer(async (req, res) => {
       setTimeout(() => runScheduler(false).catch(e => console.error(e)), 100);
       if ((+b.versao || 0) > VERSAO_SERVIDOR) setTimeout(() => conferirAtualizacao('app mais novo sincronizou').catch(() => {}), 300);
       return json(res, 200, { ok: true, clientes: S.sync.clientes.length, versaoServidor: VERSAO_SERVIDOR, proximoEnvio: proximoEnvio() });
+    }
+
+    /* restaurar maes no app a partir do ultimo sync (v35): mesmo token do
+       /api/sync; devolve no formato mensalidades_v1 do app */
+    if (p === '/api/restaurar-app' && req.method === 'GET') {
+      if ((req.headers.authorization || '') !== 'Bearer ' + S.appToken) return json(res, 401, { erro: 'token do app invalido' });
+      const clientes = (S.sync && S.sync.clientes) || [];
+      if (!S.sync || !clientes.length) return json(res, 404, { erro: 'nenhum cliente sincronizado no servidor do bot' });
+      const num = v => { const n = +v; return isFinite(n) ? n : 0; };
+      const mothers = clientes.map(c => {
+        const parcelas = (Array.isArray(c.parcelas) ? c.parcelas : []).slice().sort((a, b) => num(a.numero) - num(b.numero));
+        const plan = parcelas.map(par => {
+          const v = Math.round(num(par.valorParcela) * 100) / 100;
+          const restante = Math.round(num(par.valor) * 100) / 100;
+          let a = par.pago ? v : Math.round((v - restante) * 100) / 100;
+          a = Math.max(0, Math.min(v, a));
+          return { d: String(par.vencimento || ''), v, a, m: '', p: '' };
+        });
+        const primeira = parcelas[0] || {};
+        const dia = parseInt(String(primeira.vencimento || '').slice(8, 10), 10);
+        const b = c.bot || {};
+        return {
+          id: c.id, name: c.nome || '', kid: c.aluno || '', phone: c.telefone || '',
+          value: Math.round(num(primeira.valorParcela) * 100) / 100,
+          due: dia >= 1 && dia <= 31 ? dia : 10,
+          n: Math.max(1, plan.length || num(primeira.total) || 1),
+          method: '', plan,
+          bot: {
+            ativo: b.ativo !== false,
+            channel: ['meu', 'oficial', 'meu_oficial', 'oficial_meu'].includes(b.channel) ? b.channel : 'meu',
+            time: /^\d{2}:\d{2}$/.test(b.time || '') ? b.time : '09:00',
+            pix: typeof b.pix === 'string' ? b.pix : '',
+            salvoEm: num(b.salvoEm),
+            caixas: (Array.isArray(b.caixas) ? b.caixas : []).map(cx => ({ id: cx.id, nome: cx.nome, dia: num(cx.dia), texto: String(cx.texto || '') }))
+          }
+        };
+      });
+      return json(res, 200, { ok: true, versaoServidor: VERSAO_SERVIDOR, recebidoEm: S.sync.recebidoEm, mothers, bot: { enabled: !!(S.sync.config && S.sync.config.enabled) } });
     }
 
     /* login admin */
