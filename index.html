@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<script>window.__skip=0;var APPVER=35;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);var _m=_o.h&&_o.h.match(/var APPVER=(\d+)/);var _hv=_m?parseInt(_m[1],10):0;if(_o.v>APPVER&&_hv===_o.v){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}else{localStorage.removeItem("rec_upd")}}}catch(e){try{localStorage.removeItem("rec_upd")}catch(_){}}</script>
+<script>window.__skip=0;var APPVER=36;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);var _m=_o.h&&_o.h.match(/var APPVER=(\d+)/);var _hv=_m?parseInt(_m[1],10):0;if(_o.v>APPVER&&_hv===_o.v){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}else{localStorage.removeItem("rec_upd")}}}catch(e){try{localStorage.removeItem("rec_upd")}catch(_){}}</script>
 
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6f5c">
@@ -901,6 +901,7 @@ let botSyncBusy=false,botSyncT=null;
 async function botSync(manual,fromSave){clearTimeout(botSyncT);
   const base=botBase();
   if(!base||!botConn.token){if(manual)toast("Preencha o endereço e o token do bot");return false}
+  if(!S.mothers.length){if(manual)toast("Nenhuma mãe neste aparelho — use ♻️ Restaurar mães do bot (sincronizar vazio não apaga o servidor)");return false}
   if(botSyncBusy)return false;botSyncBusy=true;
   if(manual)$("botSyncStatus").textContent="Sincronizando…";
   try{
@@ -966,7 +967,7 @@ $("botRestore").onclick=async()=>{
     const j=await r.json().catch(()=>({}));
     if(r.status===401)throw new Error("token do app inválido — confira o token (ou regenere no painel do bot e cole o novo)");
     if(r.status===404)throw new Error(j.erro||"nenhum cliente sincronizado no servidor do bot");
-    if(!r.ok||!Array.isArray(j.mothers))throw new Error(j.erro||("servidor respondeu "+r.status+" — confira se o painel do bot já está na v35"));
+    if(!r.ok||!Array.isArray(j.mothers))throw new Error(j.erro||("servidor respondeu "+r.status+" — confira se o painel do bot já está na v36"));
     if(!j.mothers.length)throw new Error("nenhuma mãe sincronizada no servidor do bot");
     const quando=j.recebidoEm?(" (sincronizado em "+new Date(j.recebidoEm).toLocaleString("pt-BR")+")"):"";
     const aviso=S.mothers.length?("\n\n⚠ Você já tem "+S.mothers.length+" mãe(s) neste aparelho: restaurar SUBSTITUI a lista atual."):"";

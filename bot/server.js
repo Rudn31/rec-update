@@ -34,7 +34,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const MOCK = process.env.MOCK === '1';
 const MOCK_FAIL = process.env.MOCK_FAIL_CHANNEL || '';
 const TZ = 'America/Sao_Paulo';
-const VERSAO_SERVIDOR = 35; // exposta no painel e na sincronizacao (app detecta servidor antigo)
+const VERSAO_SERVIDOR = 36; // exposta no painel e na sincronizacao (app detecta servidor antigo)
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const WA_DIR = path.join(DATA_DIR, 'wa-session');
@@ -639,6 +639,12 @@ const server = http.createServer(async (req, res) => {
         const canc = S.cancelados[c.id];
         const salvoEm = +(c.bot && c.bot.salvoEm) || 0;
         if (canc && salvoEm > (canc.salvoAte || 0) && salvoEm > Date.parse(canc.em)) delete S.cancelados[c.id];
+      }
+      /* v36: app recem-instalado/vazio NAO apaga as maes sincronizadas:
+         sync com 0 clientes preserva o sync anterior (restaurar continua
+         possivel). Apagar de verdade e pelo painel/remover, nao por sync vazio. */
+      if (!clientesNovos.length && S.sync && (S.sync.clientes || []).length) {
+        return json(res, 200, { ok: true, clientes: S.sync.clientes.length, versaoServidor: VERSAO_SERVIDOR, proximoEnvio: proximoEnvio(), aviso: 'sync vazio ignorado p/ nao apagar clientes sincronizados; use Restaurar maes do bot no app' });
       }
       S.sync = { recebidoEm: nowISO(), config: b.config, clientes: clientesNovos };
       save();
