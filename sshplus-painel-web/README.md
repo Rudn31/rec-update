@@ -47,3 +47,13 @@ firewall da nuvem se não abrir).
 Os pacotes nesta pasta são criptografados: sem código de licença
 válido ou sem a chave secreta, nada instala. `versao.txt` /
 `versao-cliente.txt` mostram a versão atual dos pacotes.
+
+**Liberação separada do cliente (v1.4.18):** a versão nova chega
+primeiro ao dono; o cliente só atualiza depois que o dono liberar
+no painel RECNET. Instalando enquanto a publicada aguarda
+liberação, o instalador entrega o pacote versionado da versão
+liberada (`pacote-cliente-<versão>.enc` /
+`pacote-cliente-arm64-<versão>.enc`); se ele não existir, instala a
+publicada mesmo e avisa no fim. **Quem publica:** a cada versão
+nova, arquivar nesta pasta uma cópia versionada do pacote cliente
+anterior (amd64 e arm64) antes de trocar o pacote atual.

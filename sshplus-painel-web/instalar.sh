@@ -15,6 +15,11 @@
 # recebe a pacote_chave, baixa pacote-cliente.enc (amd64) ou
 # pacote-cliente-arm64.enc + versao-cliente.txt e abre com essa chave.
 # Teste de 30 dias, depois pagamento unico via Pix no proprio painel.
+# LIBERACAO SEPARADA (v1.4.18): o ativar pode trazer
+# painel_web_versao_liberada; se a publicada for maior, tenta o
+# pacote versionado da liberada (pacote-cliente-<liberada>.enc /
+# pacote-cliente-arm64-<liberada>.enc) e, se ele nao existir, instala
+# a publicada mesmo avisando no fim (cliente nunca fica sem painel).
 # Codigo invalido (404), ja vinculado a outra instalacao (409) ou
 # revogado (403) = erro claro e nada e instalado.
 #
@@ -60,6 +65,19 @@ done
 
 dizer() { echo "[sshplus-painel] $*"; }
 falhar() { echo "[sshplus-painel] ERRO: $*" >&2; exit 1; }
+versao_maior() { # versao_maior A B -> 0 se A > B (componentes numericos)
+  local IFS=. i x y
+  # shellcheck disable=SC2206
+  local pa=($1) pb=($2)
+  for i in 0 1 2 3; do
+    x="$(printf '%s' "${pa[$i]:-0}" | tr -cd '0-9')"
+    y="$(printf '%s' "${pb[$i]:-0}" | tr -cd '0-9')"
+    [ -n "$x" ] || x=0; [ -n "$y" ] || y=0
+    if [ "$x" -gt "$y" ] 2>/dev/null; then return 0; fi
+    if [ "$x" -lt "$y" ] 2>/dev/null; then return 1; fi
+  done
+  return 1
+}
 
 if [ "$(id -u 2>/dev/null || echo 0)" != "0" ] && [ -z "${SSHPLUS_PAINEL_SEM_ROOT:-}" ]; then
   falhar "rode como root (ex.: curl -fsSL <link> | sudo bash). Nada foi instalado."
@@ -253,7 +271,7 @@ if [ "$REGIME" = "cliente" ]; then
 
   # campos da resposta (python3 se houver; senao extracao simples)
   LIC_STATUS=""; LIC_EXPIRA=""; LIC_SERVIDOR=""; LIC_VENDA=""
-  LIC_VALOR=""; PACOTE_CHAVE=""; LIC_ERRO=""
+  LIC_VALOR=""; PACOTE_CHAVE=""; LIC_ERRO=""; LIC_LIBERADA=""
   if [ -s "$TMP/ativar-resp.json" ]; then
     if command -v python3 >/dev/null 2>&1; then
       python3 -c '
@@ -263,7 +281,8 @@ try:
 except Exception:
     d = {}
 for chave in ("status", "expira_em", "servidor_agora", "venda_ativa",
-              "valor_centavos", "pacote_chave", "erro"):
+              "valor_centavos", "pacote_chave", "erro",
+              "painel_web_versao_liberada"):
     valor = d.get(chave)
     if valor is None:
         valor = ""
@@ -272,7 +291,7 @@ for chave in ("status", "expira_em", "servidor_agora", "venda_ativa",
     print("%s=%s" % (chave, valor))
 ' "$TMP/ativar-resp.json" > "$TMP/ativar-campos.txt" 2>/dev/null || true
     else
-      for campo in status pacote_chave erro; do
+      for campo in status pacote_chave erro painel_web_versao_liberada; do
         valor="$(sed -n "s/.*\"$campo\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" "$TMP/ativar-resp.json" | head -1)"
         echo "$campo=$valor"
       done > "$TMP/ativar-campos.txt"
@@ -295,6 +314,8 @@ for chave in ("status", "expira_em", "servidor_agora", "venda_ativa",
         valor_centavos) LIC_VALOR="$valor" ;;
         pacote_chave) PACOTE_CHAVE="$valor" ;;
         erro) LIC_ERRO="$valor" ;;
+        painel_web_versao_liberada)
+          LIC_LIBERADA="$(printf '%s' "$valor" | tr -cd '0-9.')" ;;
       esac
     done < "$TMP/ativar-campos.txt"
   fi
@@ -329,10 +350,33 @@ for chave in ("status", "expira_em", "servidor_agora", "venda_ativa",
 
   if [ "$ARQ_PACOTE" = "arm64" ]; then PACOTE_ARQ="pacote-cliente-arm64.enc";
   else PACOTE_ARQ="pacote-cliente.enc"; fi
-  baixar_pacote "$PACOTE_ARQ" "versao-cliente.txt"
   CHAVE_ABRIR="$PACOTE_CHAVE"
-  abrir_pacote || \
-    falhar "o pacote do cliente nao abriu com a chave entregue pelo servidor. Rode de novo; se continuar, fale com o dono. Nada foi instalado."
+  AVISO_LIBERACAO=""
+  PUBLICADA=""
+  baixar "$BASE_PACOTE/versao-cliente.txt" "$TMP/versao.txt" >/dev/null 2>&1 || true
+  [ -s "$TMP/versao.txt" ] && PUBLICADA="$(tr -cd '0-9.' < "$TMP/versao.txt")"
+  if [ -n "$LIC_LIBERADA" ] && [ -n "$PUBLICADA" ] && \
+     versao_maior "$PUBLICADA" "$LIC_LIBERADA"; then
+    if [ "$ARQ_PACOTE" = "arm64" ]; then
+      PACOTE_LIBERADO="pacote-cliente-arm64-$LIC_LIBERADA.enc"
+    else
+      PACOTE_LIBERADO="pacote-cliente-$LIC_LIBERADA.enc"
+    fi
+    dizer "Versao publicada $PUBLICADA ainda aguardando liberacao do administrador (liberada: $LIC_LIBERADA). Tentando o pacote da versao liberada..."
+    if baixar "$BASE_PACOTE/$PACOTE_LIBERADO" "$TMP/pacote.enc" && \
+       [ -s "$TMP/pacote.enc" ] && abrir_pacote; then
+      dizer "Pacote da versao liberada $LIC_LIBERADA aberto e conferido (sha256)."
+    else
+      AVISO_LIBERACAO="AVISO: a versao publicada ($PUBLICADA) ainda aguarda liberacao do administrador (liberada: $LIC_LIBERADA) e o pacote da versao liberada nao estava disponivel; foi instalada a publicada p/ voce nao ficar sem painel."
+      baixar_pacote "$PACOTE_ARQ" "versao-cliente.txt"
+      abrir_pacote || \
+        falhar "o pacote do cliente nao abriu com a chave entregue pelo servidor. Rode de novo; se continuar, fale com o dono. Nada foi instalado."
+    fi
+  else
+    baixar_pacote "$PACOTE_ARQ" "versao-cliente.txt"
+    abrir_pacote || \
+      falhar "o pacote do cliente nao abriu com a chave entregue pelo servidor. Rode de novo; se continuar, fale com o dono. Nada foi instalado."
+  fi
 
   dizer "Pacote aberto e conferido (sha256). Instalando (modo $MODO)..."
   SSHPLUS_PAINEL_CHAVE="" \
@@ -349,6 +393,9 @@ for chave in ("status", "expira_em", "servidor_agora", "venda_ativa",
     bash "$TMP/pacote/install.sh" "$MODO"
   CODIGO_SAIDA=$?
   CODIGO=""; PACOTE_CHAVE=""; CHAVE_ABRIR=""
+  if [ "$CODIGO_SAIDA" = "0" ] && [ -n "$AVISO_LIBERACAO" ]; then
+    dizer "$AVISO_LIBERACAO"
+  fi
   exit $CODIGO_SAIDA
 fi
 
