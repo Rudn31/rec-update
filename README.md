@@ -1,5 +1,14 @@
 # REC Control Cliente — atualizações e instalador do bot
 
+## 📱 BAIXAR O APLICATIVO (celular e PC)
+
+- **Android (APK):** https://github.com/Rudn31/rec-update/releases/download/android/REC-Control-Cliente.apk
+- **Windows (instalador):** https://github.com/Rudn31/rec-update/releases/download/windows/REC-Control-Cliente-Setup.exe
+
+> Depois de instalar e abrir, o app avisa quando tem versão nova e atualiza
+> pelo banner **Atualizar**. Não desinstale para atualizar — os dados ficam
+> salvos no aparelho.
+
 ## 🔗 INSTALAR O PAINEL REC-CONTROL-CLIENTE (bot WhatsApp)
 
 > **Link direto do instalador:** https://raw.githubusercontent.com/Rudn31/rec-update/main/bot/install.sh
