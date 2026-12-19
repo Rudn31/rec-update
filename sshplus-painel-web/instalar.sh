@@ -65,6 +65,9 @@ done
 
 dizer() { echo "[sshplus-painel] $*"; }
 falhar() { echo "[sshplus-painel] ERRO: $*" >&2; exit 1; }
+versao_painel_valida() {
+  printf '%s' "$1" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'
+}
 versao_maior() { # versao_maior A B -> 0 se A > B (componentes numericos)
   local IFS=. i x y
   # shellcheck disable=SC2206
@@ -155,6 +158,18 @@ abrir_pacote() { # usa $CHAVE_ABRIR; sucesso = pacote integro em $TMP/pacote
   if [ -s "$TMP/pacote/SHA256SUMS" ] && command -v sha256sum >/dev/null 2>&1; then
     (cd "$TMP/pacote" && sha256sum -c SHA256SUMS >/dev/null 2>&1) || return 1
   fi
+  # versoes separadas e estritas: painel X.Y.Z igual nos dois
+  # lugares; script 'VERSAO: inteiro <=999' (nunca 1.4.x/1418)
+  _vp="$(grep -m1 '^VERSAO = ' "$TMP/pacote/painel.py" 2>/dev/null | grep -o '[0-9][0-9.]*' | head -1)"
+  versao_painel_valida "$_vp" || return 1
+  if [ -s "$TMP/pacote/versao.txt" ]; then
+    [ "$(head -1 "$TMP/pacote/versao.txt" | tr -d ' \r')" = "$_vp" ] || return 1
+  fi
+  if [ -f "$TMP/pacote/script/Install/versao" ]; then
+    _vs="$(head -1 "$TMP/pacote/script/Install/versao" | sed -n 's/^VERSAO:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*$/\1/p')"
+    [ -n "$_vs" ] && [ "$_vs" -le 999 ] 2>/dev/null || return 1
+    dizer "Pacote do painel v$_vp com script embutida v$_vs."
+  fi
   return 0
 }
 
@@ -162,8 +177,11 @@ baixar_pacote() { # baixar_pacote NOME_PACOTE NOME_VERSAO
   dizer "Baixando o pacote criptografado do painel..."
   baixar "$BASE_PACOTE/$1" "$TMP/pacote.enc" && [ -s "$TMP/pacote.enc" ] || \
     falhar "nao consegui baixar o pacote (sem internet na VPS?). Nada foi instalado."
-  baixar "$BASE_PACOTE/$2" "$TMP/versao.txt" >/dev/null 2>&1 || true
-  [ -s "$TMP/versao.txt" ] && dizer "Versao do pacote: $(tr -cd '0-9.' < "$TMP/versao.txt")"
+  baixar "$BASE_PACOTE/$2?t=$(date +%s 2>/dev/null || echo 0)" "$TMP/versao.txt" >/dev/null 2>&1 || true
+  if [ -s "$TMP/versao.txt" ]; then
+    _v="$(head -1 "$TMP/versao.txt" | tr -d ' \r')"
+    versao_painel_valida "$_v" && dizer "Versao do pacote: $_v"
+  fi
 }
 
 # ------------------------------------------------------------ regime
@@ -315,7 +333,7 @@ for chave in ("status", "expira_em", "servidor_agora", "venda_ativa",
         pacote_chave) PACOTE_CHAVE="$valor" ;;
         erro) LIC_ERRO="$valor" ;;
         painel_web_versao_liberada)
-          LIC_LIBERADA="$(printf '%s' "$valor" | tr -cd '0-9.')" ;;
+          if versao_painel_valida "$valor"; then LIC_LIBERADA="$valor"; else LIC_LIBERADA=""; fi ;;
       esac
     done < "$TMP/ativar-campos.txt"
   fi
@@ -353,8 +371,9 @@ for chave in ("status", "expira_em", "servidor_agora", "venda_ativa",
   CHAVE_ABRIR="$PACOTE_CHAVE"
   AVISO_LIBERACAO=""
   PUBLICADA=""
-  baixar "$BASE_PACOTE/versao-cliente.txt" "$TMP/versao.txt" >/dev/null 2>&1 || true
-  [ -s "$TMP/versao.txt" ] && PUBLICADA="$(tr -cd '0-9.' < "$TMP/versao.txt")"
+  baixar "$BASE_PACOTE/versao-cliente.txt?t=$(date +%s 2>/dev/null || echo 0)" "$TMP/versao.txt" >/dev/null 2>&1 || true
+  [ -s "$TMP/versao.txt" ] && PUBLICADA="$(head -1 "$TMP/versao.txt" | tr -d ' \r')"
+  versao_painel_valida "$PUBLICADA" || PUBLICADA=""
   if [ -n "$LIC_LIBERADA" ] && [ -n "$PUBLICADA" ] && \
      versao_maior "$PUBLICADA" "$LIC_LIBERADA"; then
     if [ "$ARQ_PACOTE" = "arm64" ]; then
