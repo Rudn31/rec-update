@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<script>window.__skip=0;var APPVER=32;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);if(_o.v>APPVER&&_o.h){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}}}catch(e){}</script>
+<script>window.__skip=0;var APPVER=34;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);var _m=_o.h&&_o.h.match(/var APPVER=(\d+)/);var _hv=_m?parseInt(_m[1],10):0;if(_o.v>APPVER&&_hv===_o.v){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}else{localStorage.removeItem("rec_upd")}}}catch(e){try{localStorage.removeItem("rec_upd")}catch(_){}}</script>
 
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6f5c">
@@ -966,7 +966,7 @@ $("botSaveCfg").onclick=()=>{
   d.style.cssText="position:fixed;top:0;left:0;right:0;z-index:99;background:#1f6f5c;color:#fff;padding:10px 14px;padding-top:calc(10px + env(safe-area-inset-top));display:flex;gap:10px;align-items:center;font-size:14px;box-shadow:0 2px 10px #0004";
   d.innerHTML='<span style="flex:1">🔄 <b>Nova versão disponível</b>'+(j.notes?'<br><small>'+esc(j.notes)+'</small>':'')+'</span><button id="updgo" style="background:#fff;color:#1f6f5c;border:0;border-radius:8px;padding:8px 12px;font-weight:700">Atualizar</button><button id="updx" aria-label="Fechar" style="background:none;border:0;color:#fff;font-size:18px;padding:4px 8px">✕</button>';
   document.body.appendChild(d);$("updx").onclick=()=>d.remove();
-  $("updgo").onclick=async()=>{$("updgo").textContent="Baixando…";try{const r=await fetch(U+"index.html?t="+Date.now(),{cache:"no-store"});const h=await r.text();if(!r.ok||h.indexOf("</html>")<0||h.indexOf("var APPVER=")<0)throw 0;localStorage.setItem("rec_upd",JSON.stringify({v:j.v,h:h}));location.reload()}catch(e){$("updgo").textContent="Falhou, tente de novo"}}}
+  $("updgo").onclick=async()=>{$("updgo").textContent="Baixando…";try{const r=await fetch(U+"index.html?t="+Date.now(),{cache:"no-store"});const h=await r.text();var m=h.match(/var APPVER=(\d+)/);if(!r.ok||h.indexOf("</html>")<0||!m||parseInt(m[1],10)!==j.v)throw 0;localStorage.setItem("rec_upd",JSON.stringify({v:j.v,h:h}));location.reload()}catch(e){$("updgo").textContent="Falhou, tente de novo"}}}
  chk();document.addEventListener("visibilitychange",()=>{if(!document.hidden)chk()});
 })();
 render();renderVan();renderBot();
