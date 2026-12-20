@@ -34,7 +34,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const MOCK = process.env.MOCK === '1';
 const MOCK_FAIL = process.env.MOCK_FAIL_CHANNEL || '';
 const TZ = 'America/Sao_Paulo';
-const VERSAO_SERVIDOR = 37; // exposta no painel e na sincronizacao (app detecta servidor antigo)
+const VERSAO_SERVIDOR = 38; // exposta no painel e na sincronizacao (app detecta servidor antigo)
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const WA_DIR = path.join(DATA_DIR, 'wa-session');

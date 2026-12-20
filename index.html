@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<script>window.__skip=0;var APPVER=37;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);var _m=_o.h&&_o.h.match(/var APPVER=(\d+)/);var _hv=_m?parseInt(_m[1],10):0;if(_hv===_o.v&&_o.v>APPVER){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}else if(_hv!==_o.v||_o.v<APPVER){localStorage.removeItem("rec_upd")}}}catch(e){try{localStorage.removeItem("rec_upd")}catch(_){}}</script>
+<script>window.__skip=0;var APPVER=38;try{var _s=localStorage.getItem("rec_upd");if(_s){var _o=JSON.parse(_s);var _m=_o.h&&_o.h.match(/var APPVER=(\d+)/);var _hv=_m?parseInt(_m[1],10):0;if(_hv===_o.v&&_o.v>APPVER){window.__skip=1;window.__h=_o.h;addEventListener("load",function(){setTimeout(function(){document.open();document.write(window.__h);document.close()},0)})}else if(_hv!==_o.v||_o.v<APPVER){localStorage.removeItem("rec_upd")}}}catch(e){try{localStorage.removeItem("rec_upd")}catch(_){}}</script>
 
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6f5c">
@@ -145,6 +145,7 @@ select.in{appearance:auto}
 <div class="app">
 <header>
   <div class="top"><h1>💰 REC Control Cliente</h1><div id="today" style="font-size:13px;font-weight:600;white-space:nowrap;opacity:.95;text-align:right"></div></div>
+  <div id="appver" style="font-size:11px;opacity:.85;margin:-2px 2px 6px"></div>
   <div class="tabs"><button id="tab-m" class="on">👩‍🏫 Mensalidades</button><button id="tab-v">🚐 Van</button><button id="tab-f">💸 Falta pagar</button><button id="tab-b">🤖 Bot</button></div>
   <div class="month"><button id="prev" aria-label="Mês anterior">‹</button><strong id="mlabel"></strong><button id="next" aria-label="Próximo mês">›</button></div>
   <div class="sum"><div><small>Recebido no mês</small><b id="got">R$ 0,00</b></div><div><small>A receber no mês</small><b id="left">R$ 0,00</b></div></div>
@@ -166,6 +167,7 @@ select.in{appearance:auto}
 <div id="bot">
   <div class="botcard">
     <h3>🤖 Bot WhatsApp</h3>
+    <div class="hint" id="appverBot"></div>
     <div class="hint">Envia a cobrança sozinho no dia programado, pelo seu número ou pelo WhatsApp oficial. O servidor do bot fica na sua VPS; aqui você liga o app nele e programa as mensagens.</div>
     <label for="botUrl">Endereço do servidor do bot</label>
     <input class="in" id="botUrl" placeholder="https://bot.recnetvpn.com" autocomplete="off" autocapitalize="none">
@@ -833,7 +835,7 @@ $("vdel").onclick=()=>{if(!vEd)return;S.van[vsub]=S.van[vsub].filter(y=>y.id!==v
 $("vback").addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.tagName==="INPUT"){e.preventDefault();e.target.blur();vSave()}});
 $("vback").addEventListener("click",e=>{if(e.target===$("vback"))vClose()});
 
-function tickToday(){const n=new Date(),p=x=>String(x).padStart(2,"0");const el=document.getElementById("today");if(el)el.textContent=p(n.getDate())+"/"+p(n.getMonth()+1)+"/"+n.getFullYear()}
+function tickToday(){const av=document.getElementById("appver");if(av)av.textContent="Versão v"+APPVER;const ab=document.getElementById("appverBot");if(ab)ab.textContent="Versão do app: v"+APPVER;const n=new Date(),p=x=>String(x).padStart(2,"0");const el=document.getElementById("today");if(el)el.textContent=p(n.getDate())+"/"+p(n.getMonth()+1)+"/"+n.getFullYear()}
 tickToday();setInterval(tickToday,30000);document.addEventListener("visibilitychange",tickToday);
 S=migrate(loadLocal()||S);
 const bkData=()=>JSON.stringify({app:"REC Control Cliente",exportado:new Date().toISOString(),mothers:S.mothers,pay:S.pay||{},van:S.van,bot:S.bot},null,1);
