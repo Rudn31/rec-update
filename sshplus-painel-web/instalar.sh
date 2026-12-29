@@ -115,9 +115,10 @@ baixar() { # baixar URL DESTINO
   esac
 }
 
-ler_env_guardado() { # ler_env_guardado NOME
+ler_env_guardado() { # ler_env_guardado NOME (sem CR/aspas/espacos)
   [ -r "$ENV_FILE" ] || return 0
-  grep -E "^$1=" "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2-
+  grep -E "^$1=" "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2- \
+    | tr -d '\r' | sed -e 's/^[[:space:]\"'"'"']*//' -e 's/[[:space:]\"'"'"']*$//'
 }
 
 # ------------------------------------------------------------ prompts
@@ -192,7 +193,27 @@ CODIGO_GUARDADO="$(ler_env_guardado SSHPLUS_PAINEL_LICENCA_CODIGO)"
 INSTALL_GUARDADO="$(ler_env_guardado SSHPLUS_PAINEL_LICENCA_INSTALL_ID)"
 PACOTE_CHAVE_GUARDADA="$(ler_env_guardado SSHPLUS_PAINEL_PACOTE_CHAVE_CLIENTE)"
 
+# Reinstalacao/atualizacao na mesma VPS NUNCA pede codigo/chave de
+# novo: o regime guardado manda, mesmo se o comando colado trouxer
+# --cliente/--dono (foto: instalador pedindo codigo em VPS ja
+# instalada). Senha/licenca/modelo/dados sao preservados pelo
+# install.sh do pacote.
+INSTALACAO_EXISTENTE=""
+if [ -n "$(ler_env_guardado SSHPLUS_PAINEL_SENHA)" ] || \
+   [ -f /opt/sshplus-painel/painel.py ]; then
+  INSTALACAO_EXISTENTE=1
+fi
 REGIME="$FORCAR_REGIME"
+if [ -n "$INSTALACAO_EXISTENTE" ] && [ -n "$CODIGO_GUARDADO" ] && \
+   [ -z "$CODIGO" ]; then
+  REGIME="cliente"
+elif [ -n "$INSTALACAO_EXISTENTE" ] && [ -n "$CHAVE_GUARDADA" ] && \
+     [ -z "$CODIGO" ] && [ -z "$CODIGO_GUARDADO" ]; then
+  REGIME="dono"
+fi
+if [ -n "$INSTALACAO_EXISTENTE" ] && [ -n "$REGIME" ]; then
+  dizer "Instalacao existente detectada: reaproveitando licenca/chave, senha, modelo e dados (sem pedir codigo de novo)."
+fi
 if [ -z "$REGIME" ]; then
   if [ -n "$CODIGO" ]; then REGIME="cliente"
   elif [ -n "$CHAVE" ]; then REGIME="dono"
